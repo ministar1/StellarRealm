@@ -240,9 +240,11 @@ describe("Qwen Token Plan models", () => {
 			expect(model).toBeDefined();
 			if (!model) throw new Error(`Missing model: ${provider}/${modelId}`);
 
+			// Documented reasoning_effort levels: https://docs.qwencloud.com/api-reference/chat/openai-chat
+			const supportsLowEffort = ["deepseek-v4-flash-0731", "deepseek-v4-pro-0813", "glm-5.3"].includes(modelId);
 			expect(model.thinkingLevelMap).toMatchObject({
 				minimal: null,
-				low: modelId === "glm-5.3" ? "low" : null,
+				low: supportsLowEffort ? "low" : null,
 				medium: null,
 				high: "high",
 				xhigh: null,
