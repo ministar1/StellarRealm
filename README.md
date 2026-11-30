@@ -1,206 +1,122 @@
-<p align="center">
-  <a href="https://pi.dev">
-    <img alt="pi logo" src="https://pi.dev/logo-auto.svg" width="128">
-  </a>
-</p>
-<p align="center">
-  <a href="https://discord.com/invite/3cU7Bz4UPx"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
-  <a href="https://www.npmjs.com/package/@earendil-works/pi-coding-agent"><img alt="npm" src="https://img.shields.io/npm/v/@earendil-works/pi-coding-agent?style=flat-square" /></a>
-</p>
+# StellarRealm
 
-> New issues and PRs from new contributors are auto-closed by default. Maintainers review auto-closed issues daily. See [CONTRIBUTING.md](CONTRIBUTING.md).
+这是基于 [Pi](https://github.com/earendil-works/pi) 独立维护的终端编程助手。你可以从任意项目目录启动它，让它阅读代码、修改文件或运行测试。新会话默认启用 `read`、`bash`、`edit`、`write`、`grep`、`find` 和 `codemode`。
 
-# Pi
+<a id="getting-started"></a>
 
-Pi is a minimal, extensible agent harness that you can make your own.
+## 在 Windows 上启动
 
-Adapt Pi to your workflows, not the other way around. Customize Pi with [extensions](packages/coding-agent/docs/extensions.md), [skills](packages/coding-agent/docs/skills.md), [prompt templates](packages/coding-agent/docs/prompt-templates.md), and [themes](packages/coding-agent/docs/themes.md). Bundle them as [Pi packages](packages/coding-agent/docs/packages.md) and share via npm or git.
+准备好 Git for Windows、PowerShell 和带 npm 的 Node.js 22.19 或更高版本，首次使用时只需执行一次以下命令。
 
-Pi ships with powerful defaults but skips features like sub-agents and plan mode. Ask Pi to build what you want, or install a package that does it your way.
-
-Use Pi [interactively](packages/coding-agent/docs/usage.md), automate it in [print or JSON mode](packages/coding-agent/docs/cli.md), control it over [RPC](packages/coding-agent/docs/rpc.md), or build apps with the [Pi TypeScript SDK](packages/coding-agent/docs/sdk.md). See [OpenClaw](https://github.com/OpenClaw/OpenClaw) for a real-world integration.
-
-## Getting started
-
-Install the command-line interface:
-
-```bash
-curl -fsSL https://pi.dev/install.sh | sh
+```powershell
+git clone https://github.com/ministar1/StellarRealm.git
+Set-Location StellarRealm
+npm ci --ignore-scripts
+npm run hydrate:model-data
+npm install --global --install-links=false --ignore-scripts ./scripts/sr
+sr --version
 ```
 
-On Windows:
+在任意终端切换到要处理的项目，输入 `sr` 即可启动。将下面的路径换成你自己的项目目录。
 
-```shell
-powershell -c "irm https://pi.dev/install.ps1 | iex"
+```powershell
+Set-Location C:\path\to\your-project
+sr
 ```
 
-The installer pins all dependencies and updates Pi with `pi update`. Alternatively, install directly with npm, which does not pin transitive dependencies:
+首次使用时，输入 `/login` 连接模型提供方，再输入任务。`sr` 链接到这份源码，每次启动都会加载当前代码。移动源码目录后，在新位置重新执行上面的全局安装命令。要移除入口，运行 `npm uninstall -g sr`。详见[入门指南](packages/coding-agent/docs/quickstart.md)和 [Windows 配置](packages/coding-agent/docs/windows.md)。
 
-```bash
-npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+### 更新此版本
+
+先确认源码目录是从本仓库克隆且工作区干净，再在该目录运行以下命令。
+
+```powershell
+git pull --ff-only origin main
+npm ci --ignore-scripts
+npm run hydrate:model-data
 ```
 
-Pi requires Node.js 22.19 or newer. The macOS, Linux, and Windows installers can install it if needed. Pi does not require dependency lifecycle scripts for a normal npm installation.
+此版本关闭了 CLI 自更新。要单独更新扩展或模型目录，运行 `sr update --extensions` 或 `sr update --models`。推送版本标签后，发布工作流会把构建和测试通过的独立可执行文件上传到[本仓库的 GitHub Releases](https://github.com/ministar1/StellarRealm/releases)。
 
-Start Pi in the directory where you want it to work:
+### macOS、Linux 和 Nix
 
-```bash
-cd /path/to/project
-pi
+macOS 和 Linux 使用与 Windows 相同的 npm 安装和模型准备命令，在目标项目目录调用源码目录中的 `pi-test.sh`。使用 Nix 时，在本地源码目录运行 `nix build .` 或 `nix run .`。离线构建读取 `nix/model-catalog.json` 固定的模型目录版本。
+
+## 主要包
+
+| 工作区包 | 用途 |
+| --- | --- |
+| [@earendil-works/pi-coding-agent](packages/coding-agent) | 终端编程助手、CLI 和 SDK |
+| [@earendil-works/pi-agent-core](packages/agent) | 执行模型调用、工具调用和状态管理 |
+| [@earendil-works/pi-ai](packages/ai) | 多家模型提供方的统一接口 |
+| [@earendil-works/pi-tui](packages/tui) | 终端界面与差量渲染 |
+| [@earendil-works/pi-durable](packages/durable) | 持久化会话、任务和文档 |
+| [@earendil-works/chord](packages/chord) | 跨进程应用运行时，提供契约、存储、插件和客户端 |
+| [@earendil-works/pi-telemetry](packages/telemetry) | 遥测接口、参考适配器和一致性测试 |
+
+这些包沿用原有工作区名称。从本仓库使用它们时，按上面的源码步骤安装。上游的 Slack 和聊天自动化项目见 [pi-chat](https://github.com/earendil-works/pi-chat)。
+
+## 使用与定制
+
+- 在[交互模式](packages/coding-agent/docs/usage.md)中直接处理项目。在脚本中，可用 [CLI](packages/coding-agent/docs/cli.md) 输出文本或 JSON，也可通过 [RPC](packages/coding-agent/docs/rpc.md) 控制会话。
+- 用[扩展](packages/coding-agent/docs/extensions.md)添加工具和命令，用[技能](packages/coding-agent/docs/skills.md)和[提示词模板](packages/coding-agent/docs/prompt-templates.md)复用工作流程，用[主题](packages/coding-agent/docs/themes.md)调整终端配色。这些内容可以打成 [Pi 包](packages/coding-agent/docs/packages.md)分发。
+- 开发自己的应用时，通过 [TypeScript SDK](packages/coding-agent/docs/sdk.md) 创建会话，将 `cwd` 设为用户要打开的项目目录。
+
+## 权限与隔离
+
+Pi 使用启动它的用户和进程权限，可以访问该进程能访问的文件、命令、网络和凭据。处理不受信任的项目或执行无人值守任务时，可用 Gondolin 扩展将工具放进本地 Linux 微型虚拟机，用 Docker 隔离整个进程，或用 OpenShell 配置沙箱策略。详见[容器与沙箱指南](packages/coding-agent/docs/containerization.md)。本项目的私密漏洞报告入口见[安全策略](SECURITY.md#reporting-a-vulnerability)。
+
+## 开发与测试
+
+从仓库根目录执行。开发规则见 [AGENTS.md](AGENTS.md)，提交 PR 的说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+```sh
+npm install --ignore-scripts  # 安装本地开发依赖
+npm run build                 # 刷新模型数据并构建各包
+npm run build:offline         # 复用已有模型数据构建
+npm run check                 # 格式、类型和依赖检查
+./test.sh                     # 在隔离环境中运行仓库测试
 ```
 
-For a built-in AI provider, run `/login` inside Pi to connect a subscription or API key. Then give Pi a task.
+### 在其他项目使用本地包
 
-See the [documentation](https://pi.dev/docs/latest) for full setup and usage instructions, or [visit pi.dev](https://pi.dev) for demos.
+运行以下命令，将同一份源码的公开工作区包打包到本地。模型数据已准备好时，可追加 `--offline-model-data`。
 
-## Run with Nix
-
-```bash
-nix run github:earendil-works/pi/stable
-```
-
-`stable` points at the latest release. Install it with `nix profile add github:earendil-works/pi/stable` and update with `nix profile upgrade pi`. Use a release tag such as `github:earendil-works/pi/v1.0.0` to pin a version, or `github:earendil-works/pi` for unreleased changes on `main`. Nix builds Pi from source.
-
-Supports ARM64 and x86-64 on Linux and macOS. Use `nix build .` or `nix run .` to build or run your checkout.
-
-Nix builds are offline, so the bundled model data comes from a pi.dev model catalog revision pinned in `nix/model-catalog.json`. At runtime, Pi still overlays newer catalog data from pi.dev as usual. The Nix workflow replaces the pin on `main` when it no longer matches the checkout, for example after a provider is added or gains a new model type. To refresh it by hand:
-
-```bash
-npm run update:model-catalog-pin
-```
-
-## Packages
-
-This monorepo contains the Pi CLI and its supporting libraries.
-
-| Package | Description |
-|---------|-------------|
-| **[@earendil-works/chord](packages/chord)** | Object runtime for apps across processes: contracts, documents, a store, links, plugins with hot reload, HTTP, workers, web and terminal clients |
-| **[@earendil-works/pi-telemetry](packages/telemetry)** | Vendor-neutral telemetry contracts, reference adapter, conformance tests, and typed schemas |
-| **[@earendil-works/pi-ai](packages/ai)** | Unified multi-provider LLM API (OpenAI, Anthropic, Google, etc.) |
-| **[@earendil-works/pi-durable](packages/durable)** | Durable conversation, task, and document runtime |
-| **[@earendil-works/pi-agent-core](packages/agent)** | Agent runtime with tool calling and state management |
-| **[@earendil-works/pi-coding-agent](packages/coding-agent)** | Interactive coding agent CLI |
-| **[@earendil-works/pi-tui](packages/tui)** | Terminal UI library with differential rendering |
-
-For Slack/chat automation and workflows see [earendil-works/pi-chat](https://github.com/earendil-works/pi-chat).
-
-## Permissions & Containerization
-
-Pi does not include a built-in permission system for restricting filesystem, process, network, or credential access. By default, it runs with the permissions of the user and process that launched it.
-
-If you need stronger boundaries, containerize or sandbox Pi. See [packages/coding-agent/docs/containerization.md](packages/coding-agent/docs/containerization.md) for three patterns:
-
-- **Gondolin extension**: keep `pi` and provider auth on the host while routing built-in tools and `!` commands into a local Linux micro-VM.
-- **Plain Docker**: run the whole `pi` process in a local container for simple isolation.
-- **OpenShell**: run the whole `pi` process in a policy-controlled sandbox.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and [AGENTS.md](AGENTS.md) for project-specific rules (for both humans and agents).  Longer term plans for Pi can also be found in [RFCs](https://rfc.earendil.com/keyword/pi).
-
-## Development
-
-```bash
-npm install --ignore-scripts  # Install all dependencies without running lifecycle scripts
-npm run build         # Refresh model data, then build all packages
-npm run build:offline # Rebuild using existing model data without network access
-npm run check         # Lint, format, and type check
-./test.sh            # Run tests (skips LLM-dependent tests without API keys)
-./pi-test.sh         # Run pi from sources (can be run from any directory)
-```
-
-### Using local packages outside the monorepo
-
-Build every public package into one coherent local artifact set:
-
-```bash
+```sh
 npm run pack:packages -- --out .artifacts/pi-packages
 ```
 
-This refreshes model data before building `pi-ai`. To avoid network access when
-model data is already hydrated, pass `--offline-model-data`.
+以下 PowerShell 示例把本地包接入相邻目录中的 npm 项目。可按需重复传入 `--package`。
 
-Then configure an external project to consume one package and resolve all of
-its Pi dependencies from the same artifact set. npm is the default:
-
-```bash
-node scripts/use-local-packages.mjs \
-  --manifest .artifacts/pi-packages/manifest.json \
-  --consumer ../my-project \
-  --package @earendil-works/pi-durable \
-  --package @earendil-works/pi-agent-core
-cd ../my-project
+```powershell
+node scripts/use-local-packages.mjs --manifest .artifacts/pi-packages/manifest.json --consumer ../my-project --package @earendil-works/pi-durable --package @earendil-works/pi-agent-core
+Set-Location ../my-project
 npm install --ignore-scripts
 ```
 
-For a pnpm project, point `--consumer` at the workspace root:
+pnpm 项目将 `--consumer` 指向工作区根目录，追加 `--package-manager pnpm`，随后在该目录运行 `pnpm install --ignore-scripts`。脚本将直接依赖指向本地打包文件，并在 npm 的 `package.json` 或 pnpm 的 `pnpm-workspace.yaml` 中固定传递依赖。使用期间请保留产物目录，源码更新后重新打包并更新引用。
+
+### 从发布源码构建独立可执行文件
+
+发布工作流生成带版本号的源码归档和 `SHA256SUMS`。归档包含模型数据和原生预构建文件。以 Linux x64 为例，把版本号替换成下载的版本，再运行构建脚本。
 
 ```bash
-node scripts/use-local-packages.mjs \
-  --manifest .artifacts/pi-packages/manifest.json \
-  --consumer ../my-project \
-  --package @earendil-works/pi-agent-core \
-  --package-manager pnpm
-cd ../my-project
-pnpm install --ignore-scripts
-```
-
-Repeat `--package` for each direct dependency. The command updates the
-consumer's `package.json` with content-addressed local `file:` references. It
-writes transitive overrides to `package.json` for npm or `pnpm-workspace.yaml`
-for pnpm. Keep the artifact directory available while installing or updating
-the consumer. Re-run both commands after changing Pi source.
-
-## Building standalone binaries from release source
-
-GitHub releases include a versioned source archive covered by the release's `SHA256SUMS` file. Extract it and run the same build script used for the official standalone binaries:
-
-```bash
-VERSION="<release-version>"
+VERSION="<版本号>"
 tar -xzf "pi-${VERSION}-source.tar.gz"
 cd "pi-${VERSION}"
 ./scripts/build-binaries.sh --offline-model-data --platform linux-x64 --out "$PWD/out"
 ```
 
-The archive includes release model data and native prebuilds. `--offline-model-data` uses that model data without refreshing provider catalogs. The script installs dependencies and builds the executable with its runtime assets; pass `--skip-install` if dependencies are already provided.
+脚本会安装构建依赖并打包运行所需的资源。依赖已就绪时可追加 `--skip-install`。
 
-## Supply-chain hardening
+<a id="supply-chain-hardening"></a>
 
-We treat npm dependency changes as reviewed code changes.
+## 依赖与供应链安全
 
-- Direct external dependencies are pinned to exact versions. Internal workspace packages remain version-ranged.
-- `.npmrc` sets `save-exact=true` and `min-release-age=2` to avoid same-day dependency releases during npm resolution.
-- `package-lock.json` is the dependency ground truth. Pre-commit blocks accidental lockfile commits unless `PI_ALLOW_LOCKFILE_CHANGE=1` is set.
-- `npm run check` verifies pinned direct deps, native TypeScript import compatibility, and the generated coding-agent install lock.
-- The pi.dev installer installs from `packages/coding-agent/install-lock/`, generated from the root lockfile, to pin transitive deps. The npm package does not pin transitive deps.
-- Local release smoke tests and npm publication use the same tarball packer; npm publishes the validated tarballs rather than repacking workspace directories.
-- Local release installs, documented npm installs, and `pi update --self` use `--ignore-scripts` where supported.
-- CI installs with `npm ci --ignore-scripts`, and a scheduled GitHub workflow runs `npm audit --omit=dev` plus `npm audit signatures --omit=dev`.
-- Install lock generation has an explicit allowlist for dependency lifecycle scripts; new lifecycle-script deps fail checks until reviewed.
+- 从注册表安装的直接依赖固定到精确版本。`.npmrc` 配置了 `save-exact` 和 `min-release-age`，根目录的 `package-lock.json` 记录实际解析结果。
+- CI 使用 `npm ci --ignore-scripts` 安装依赖，并定期运行 `npm audit --omit=dev` 和 `npm audit signatures --omit=dev`。
+- `npm run check` 检查版本固定、TypeScript 导入兼容性以及 coding-agent 安装锁。安装锁生成脚本要求显式审核含生命周期脚本的依赖。提交钩子通过 `PI_ALLOW_LOCKFILE_CHANGE` 保护锁文件变更。
 
-## Share your OSS coding agent sessions
+## 许可证
 
-If you use Pi or other coding agents for open source work, please share your sessions.
-
-Public OSS session data helps improve coding agents with real-world tasks, tool use, failures, and fixes instead of toy benchmarks.
-
-For the full explanation, see [this post on X](https://x.com/badlogicgames/status/2037811643774652911).
-
-To publish sessions, use [`badlogic/pi-share-hf`](https://github.com/badlogic/pi-share-hf). Read its README.md for setup instructions. All you need is a Hugging Face account, the Hugging Face CLI, and `pi-share-hf`.
-
-You can also watch [this video](https://x.com/badlogicgames/status/2041151967695634619), where I show how I publish my `pi-mono` sessions.
-
-I regularly publish my own `pi-mono` work sessions here:
-
-- [badlogicgames/pi-mono on Hugging Face](https://huggingface.co/datasets/badlogicgames/pi-mono)
-
-## License
-
-MIT
-
-<p align="center">
-  <a href="https://pi.dev">pi.dev</a> domain graciously donated by
-  <br /><br />
-  <a href="https://exe.dev"><img src="packages/coding-agent/docs/images/exy.png" alt="Exy mascot" width="48" /><br />exe.dev</a>
-</p>
+[MIT 许可证](LICENSE)，保留原项目的版权声明。

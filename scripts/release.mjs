@@ -17,7 +17,7 @@
  * 7. Commit and tag the release
  * 8. Add new [Unreleased] section to changelogs
  * 9. Commit next-cycle changelog updates
- * 10. Push main and the tag to trigger CI publication and verified pi.dev announcement
+ * 10. Push main and the tag to trigger the binary build and GitHub Release
  */
 
 import { execSync, spawnSync } from "node:child_process";
@@ -119,7 +119,7 @@ async function pinAndBuildWithNewestModelCatalog() {
 	if (result.status !== 0) {
 		console.error(
 			`Error: the build with the newest published model catalog ${revision} failed; the Nix build of the release tag would fail too.\n` +
-				"If the errors concern model IDs, types, or APIs, the catalog predates main: publish one from main (Publish Model Catalog workflow).\n" +
+				"If the errors concern model IDs, types, or APIs, verify that the pinned model catalog supports this checkout.\n" +
 				"Otherwise fix the build (e.g. run `npm ci --ignore-scripts` if node_modules is out of date).\n" +
 				restored,
 		);
@@ -347,4 +347,4 @@ run("git push origin main");
 run(`git push origin v${version}`);
 console.log();
 
-console.log(`=== Prepared release v${version}; CI publication and pi.dev announcement start after the tag push ===`);
+console.log(`=== Prepared release v${version}; the GitHub binary release workflow starts after the tag push ===`);

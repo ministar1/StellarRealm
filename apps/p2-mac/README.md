@@ -29,26 +29,18 @@ If a p2 already answers on the port, the app adopts it instead: it opens that se
 
 **Server** in the menu bar item lists the p2 servers running on this Mac, found by their loopback listeners, `/health` and the process's `P2_DATA_DIR` and working directory. Choosing one (your dev checkout's on 8788, say) makes the app use it: it never starts or stops that server, and it restarts it through `dev.sock` when it runs in dev mode. **Run Pi from …** switches back to the app's own server.
 
-### Nightly builds
+### Packaging a local build
 
-`.github/workflows/p2-mac-nightly.yml` builds the app every night from the newest commit on main that passed CI and publishes it on pkg.earendil.com, the app `pi-mac`, channel `nightly`. Anyone can download it, no login needed:
-
-```
-https://pkg.earendil.com/-/apps/pi-mac/nightly/download
-```
-
-Open the DMG and drag Pi to Applications. The build needs nothing installed:
+Run `./scripts/package-app.sh` on macOS to build an ad-hoc signed DMG in `build/dist/`. The default local build has no update feed.
 
 - **p2 and Node inside:** `scripts/package-app.sh` puts the commit's p2 into `Contents/Resources/p2`. That copy holds the root tsconfig, the workspace packages p2 links (`src`, `package.json`, their own `node_modules`), `apps/p2` and production `node_modules`, with model data hydrated. The official Node build, checked against its pinned hash, goes into `Contents/Resources/node`. Unless a checkout is chosen, the app runs that copy with that Node (`ServerConfig.bundled`). **Use This App's Pi Instead of the Checkout** goes back to it. The server never writes into the bundle.
-- **Updates:** Sparkle (`Updater.swift`) checks the channel's appcast daily and installs a new build when Pi quits. **Check for Updates…** checks now. The DMG is signed with Sparkle's EdDSA key, whose public half is in Info.plist. The appcast comes from pkg.earendil.com (its `src/apps.ts`).
+- **Updates:** supply your own `FEED_URL` and `SPARKLE_PUBLIC_KEY` to enable Sparkle. A distributed DMG must also be signed with the corresponding private key.
 - **Data backup:** before a new build first starts its p2 on a data directory, the app clones the directory to `<data>.backups/<previous build>`, since p2's data formats change without notice. It keeps three (`DataBackup.swift`).
 - **Signing:** with `SIGN_IDENTITY`, every Mach-O file in the bundle (Node, esbuild, Sparkle's helpers, the app) is signed with the hardened runtime. Node gets the JIT entitlements (`scripts/node.entitlements`), the app the microphone (`scripts/app.entitlements`). The DMG is notarized and stapled. Without `SIGN_IDENTITY`, the build is ad-hoc signed, without the hardened runtime.
 - **Versions:** `CFBundleVersion` is the commit's UTC minute (`202611180023`), which Sparkle orders by. The short version is its day (`2026.11.18`), and `PiCommit` holds the SHA.
 - **Smoke test:** `scripts/smoke-app.sh` starts the signed bundle's server in a bare environment and waits for `/health`.
 
-The workflow's signing credentials live in the GitHub environment `p2-mac-release`. `scripts/release-secrets.sh` sets them: it makes the Developer ID key and its CSR, turns Apple's certificate into a .p12, checks the App Store Connect API key with notarytool, and makes Sparkle's key in the login keychain (account `pi-mac`). Each one goes straight into `gh secret set`, never to the terminal. Run it yourself, not through an agent.
-
-To build one locally (ad-hoc signed, no updater): `./scripts/package-app.sh`, which writes `build/dist/Pi-<day>-<version>.dmg`. With `SPARKLE_PUBLIC_KEY`, the app gets the feed, and with `SPARKLE_KEY_FILE` the DMG gets signed for it. The script's header lists every variable.
+See the header of `scripts/package-app.sh` for the optional signing and notarization variables.
 
 ### Settings
 

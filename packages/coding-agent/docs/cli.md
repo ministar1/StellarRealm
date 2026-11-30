@@ -272,29 +272,18 @@ Add `--local` or `-l` to `install`, `remove`, `uninstall`, or `config` to use pr
 
 ### Update Pi or packages
 
-Running `pi update` without a target updates Pi itself.
+This fork ships without a self-update service. `pi update` and `pi update --self` print manual update instructions. To update the CLI, follow the [source installation instructions](https://github.com/ministar1/StellarRealm#getting-started) or install a binary released by this repository.
 
 | Task | Command |
 |---|---|
-| Update Pi | `pi update` |
-| Update all installed packages | `pi update --extensions` |
+| Update installed extensions | `pi update --extensions` |
 | Update one installed package | `pi update <source>` |
 | Refresh model catalogs | `pi update --models` |
-| Update Pi and all installed packages | `pi update --all` |
-
-Add `--force` to reinstall Pi when the selected update includes Pi.
-
-`pi update` cannot update Pi when another package manager provides it, such as Nix. Update Pi with that package manager, for example `nix profile upgrade pi`. Package and model catalog updates still work.
+| Update installed extensions and report the CLI update status | `pi update --all` |
 
 #### Custom update command
 
-If a wrapper or another package manager provides Pi, set `PI_SELF_UPDATE_COMMAND` so `pi update` runs its update command:
-
-```sh
-export PI_SELF_UPDATE_COMMAND="mise use -g npm:{packageName}@{version}"
-```
-
-`pi update` runs it only when pi.dev has a newer release, replacing `{packageName}`, `{version}`, and `{installSpec}` (`{packageName}@{version}`) with that release. The value is split on spaces. For arguments with spaces, use the `selfUpdateCommand` setting in `~/.pi/agent/settings.json` instead, an argv array such as `["nix", "profile", "upgrade", "pi"]`.
+A distributor must configure a release manifest before a self-update command can run. In this fork, `--force`, `PI_SELF_UPDATE_COMMAND`, and `selfUpdateCommand` do not enable a CLI update service.
 
 ### Aliases and command options
 

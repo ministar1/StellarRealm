@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up the signing credentials of .github/workflows/p2-mac-nightly.yml in the GitHub environment `p2-mac-release`.
+# Sets up optional signing credentials in the target repository's p2-mac-release environment.
 # Run it yourself in a terminal, not through an agent: keys never reach stdout. They go from files and keychain items
 # straight into `gh secret set`, which encrypts them on this machine before upload.
 #
@@ -11,11 +11,11 @@
 #   ./scripts/release-secrets.sh sparkle                make (or reuse) Sparkle's update key, store it
 #   ./scripts/release-secrets.sh status                 list what the environment holds (names only)
 #
-# REPO overrides the repository (default earendil-works/pi).
+# REPO overrides the repository (default ministar1/StellarRealm).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REPO="${REPO:-earendil-works/pi}"
+REPO="${REPO:-ministar1/StellarRealm}"
 ENVIRONMENT=p2-mac-release
 # Between certificate-request and certificate: the private key waits here, readable by you only.
 PENDING="$HOME/.p2-mac-signing"

@@ -1,0 +1,8 @@
+{
+	"name": "sr",
+	"version": "0.0.0",
+	"private": true,
+	"bin": {
+		"sr": "cli.mjs"
+	}
+}

@@ -23,11 +23,7 @@ coding agent trivially and this cannot be protected against.
 
 ## Reporting a Vulnerability
 
-If you believe you found a security vulnerability in pi or another package in
-this repository, please report it privately by either:
-
-- Emailing `security@earendil.com`, or
-- Opening a private report through GitHub Security Advisories for this repository
+Report vulnerabilities in this fork using [Report a vulnerability on ministar1/StellarRealm](https://github.com/ministar1/StellarRealm/security/advisories/new). This form sends the report privately to the repository maintainer. Redact credentials and personal information from any logs you include.
 
 Please include:
 
@@ -41,9 +37,7 @@ reports and coordinate disclosure as appropriate.
 
 ## Scope
 
-Security issues in the distributed packages, command-line tools, APIs, and
-repository code are in scope as well as earendil operated infrastructure
-on `pi.dev`.
+This policy covers the code in this repository and distributions published by its maintainer.
 
 ## Out Of Scope
 
@@ -83,5 +77,4 @@ When possible, include the exact affected path, package version or commit SHA,
 configuration, and a proof of concept against the latest release or latest
 `main`.  For dependency reports, include evidence that the shipped dependency is
 affected and that the issue is reachable through Pi.  For exposed-secret reports,
-include evidence that the credential is owned by Earendil or grants access to
-Earendil-operated infrastructure or services.
+identify the affected component and where the credential was exposed. Redact the credential itself.

@@ -27,6 +27,7 @@ import {
 	getSelfUpdateUnavailableInstruction,
 	makeConfiguredSelfUpdateCommand,
 	PACKAGE_NAME,
+	RELEASE_MANIFEST_URL,
 	type SelfUpdateCommand,
 	type SelfUpdatePackageTarget,
 	VERSION,
@@ -50,9 +51,11 @@ import {
 
 export type PackageCommand = "install" | "remove" | "update" | "list";
 
+const MANUAL_UPDATE_MESSAGE =
+	"CLI self-update is disabled in this fork. Update from https://github.com/ministar1/StellarRealm.";
+
 type UpdateTarget = { type: "all" } | { type: "self" } | { type: "extensions"; source?: string } | { type: "models" };
 
-const DEFAULT_INSTALLER_API_BASE = "https://pi.dev/api/installer/releases";
 const MANAGED_INSTALL_MARKER = "managed-install.json";
 const MANAGED_RELEASE_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
@@ -236,10 +239,8 @@ async function runManagedSelfUpdate(managedRoot: string, version: string): Promi
 	let stageDir: string | undefined;
 	try {
 		cleanupManagedStaging(managedRoot);
-		const installerApiBase = (process.env.PI_INSTALLER_API_BASE?.trim() || DEFAULT_INSTALLER_API_BASE).replace(
-			/\/+$/,
-			"",
-		);
+		const installerApiBase = process.env.PI_INSTALLER_API_BASE?.trim().replace(/\/+$/, "");
+		if (!installerApiBase) throw new Error("This managed installation has no configured installer service.");
 		const releaseUrl = `${installerApiBase}/${encodeURIComponent(version)}`;
 		const stagingRoot = join(managedRoot, "staging");
 		const releasesRoot = join(managedRoot, "releases");
@@ -390,6 +391,7 @@ Examples:
   ${getPackageCommandUsage("update")}
 
 Update pi, installed packages, or model catalogs.
+${RELEASE_MANIFEST_URL ? "" : `\n${MANUAL_UPDATE_MESSAGE}\n`}
 
 Options:
   --self                  Update pi only (default when no target is given)
@@ -1169,6 +1171,11 @@ export async function handlePackageCommand(
 					}
 				}
 				if (updateTargetIncludesSelf(target)) {
+					if (!RELEASE_MANIFEST_URL) {
+						console.log(MANUAL_UPDATE_MESSAGE);
+						if (target.type === "self") process.exitCode = 1;
+						return true;
+					}
 					const configuredSelfUpdateArgv = getConfiguredSelfUpdateArgv(
 						settingsManager.getGlobalSettings().selfUpdateCommand,
 					);
@@ -1246,19 +1253,6 @@ export async function handlePackageCommand(
 						return true;
 					}
 					console.log(chalk.green(`Updated ${APP_NAME} from ${VERSION} to ${selfUpdatePlan.version}`));
-					// The pi.dev installer migrates global npm installs to a managed install
-					// that pins all dependencies. It does not migrate pnpm, yarn, or bun installs.
-					if (installMethod === "npm") {
-						const installerCommand =
-							process.platform === "win32"
-								? 'powershell -c "irm https://pi.dev/install.ps1 | iex"'
-								: "curl -fsSL https://pi.dev/install.sh | sh";
-						console.log();
-						console.log(chalk.yellow(`This npm installation of ${APP_NAME} does not pin its dependencies.`));
-						console.log(chalk.yellow("Run the installer to migrate to a managed installation that does:"));
-						console.log();
-						console.log(`  ${chalk.bold(installerCommand)}`);
-					}
 				}
 				return true;
 			}

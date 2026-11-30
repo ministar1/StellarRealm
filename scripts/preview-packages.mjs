@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Preview builds of pi's packages on pkg.earendil.com, served by the earendil-works/pkg worker.
-// Used by .github/workflows/ci.yml (pack) and .github/workflows/preview-packages.yml (publish, delete-ref).
+// This fork distributes binary releases on GitHub. The following commands describe the upstream preview protocol.
 //
 //   pack        Point internal dependencies at this commit's builds, then `npm pack` every public package.
-//               Runs in the regular CI job after the build.
+//               Run after building the workspace packages.
 //   publish     Upload the packed tarballs and move refs (main, pr-1234), or release a tag (v1.2.3) and move `latest`.
-//               Runs in the trusted workflow_run job and authenticates with the job's GitHub OIDC token
+//               The upstream service authenticates a trusted job's GitHub OIDC token
 //               (`permissions: id-token: write`). A release keeps the packages for good under the tag.
 //   delete-ref  Remove a ref, e.g. pr-1234 when the PR closes.
 

@@ -4,6 +4,7 @@
 
 ### Changed
 
+- CLI self-update is disabled in this fork. Extension and model catalog updates remain available.
 - New sessions enable `grep`, `find`, and `codemode` alongside the existing default tools.
 
 ### Added

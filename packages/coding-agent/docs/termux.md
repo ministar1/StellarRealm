@@ -22,23 +22,22 @@ Install Termux from [GitHub or F-Droid](https://github.com/termux/termux-app#ins
    pkg install nodejs git
    ```
 
-3. Install Pi:
+3. Clone and prepare the fork:
 
    ```bash
-   npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+   git clone https://github.com/ministar1/StellarRealm.git
+   cd StellarRealm
+   npm ci --ignore-scripts
+   npm run hydrate:model-data
+   pi_launcher="$PWD/pi-test.sh"
+   "$pi_launcher" --version
    ```
 
-4. Verify the installation:
-
-   ```bash
-   pi --version
-   ```
-
-5. Open the folder you want to work in and start Pi:
+4. Open the working folder and invoke the launcher:
 
    ```bash
    cd /path/to/working-folder
-   pi
+   "$pi_launcher"
    ```
 
 Continue with the main [Quickstart](quickstart.md#3-choose-a-model) to connect a model and run your first task.
@@ -105,13 +104,6 @@ Then run the clipboard verification commands above outside Pi. If they fail ther
 
 Run `termux-setup-storage`, approve the Android permission request, and retry the path under `~/storage/` or `/storage/emulated/0`.
 
-### Pi is not found after installation
+### Start Pi in a new Termux shell
 
-Open a new Termux shell and run:
-
-```bash
-npm prefix -g
-command -v pi
-```
-
-Confirm that the global npm binary directory is on `PATH`, then reinstall Pi if the package is missing.
+Invoke the full path to `pi-test.sh` in your checkout from the folder you want Pi to work on.

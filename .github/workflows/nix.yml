@@ -2,7 +2,7 @@ name: Nix
 
 # The flake builds with the model catalog revision pinned in
 # nix/model-catalog.json. This workflow keeps that pin usable independently of
-# releases: after pi.dev publishes a catalog from main, it replaces the pin with
+# releases: after a catalog check on main, it replaces the pin with
 # the newest catalog only if the current one no longer hydrates main (for
 # example after a provider was added) or its provider/type/API model groups
 # differ from the newest catalog for one of main's providers (for example after
@@ -11,7 +11,7 @@ name: Nix
 #
 # Release tags are built exactly as tagged, with their committed pin. Once all
 # systems build, the stable branch is fast-forwarded to the tag so that
-# `nix run github:earendil-works/pi/stable` runs the latest release.
+# `nix run github:ministar1/StellarRealm/stable` runs the latest release.
 
 on:
   push:
@@ -31,7 +31,7 @@ on:
       - 'scripts/update-model-catalog-pin.mjs'
   workflow_run:
     workflows:
-      - Publish Model Catalog
+      - Check Model Catalog
     types:
       - completed
   # Catches packaging drift from changes pushed to main without a pull request.
@@ -80,13 +80,13 @@ jobs:
           else
             echo "updated=true" >> "${GITHUB_OUTPUT}"
             if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
-              echo "::warning::The model catalog pin on main is stale; this build uses ${revision}. The pin is refreshed on main after pi.dev publishes a catalog."
+              echo "::warning::The model catalog pin on main is stale; this build uses ${revision}. The pin is refreshed on main after a catalog check or the scheduled refresh."
             fi
           fi
 
   build:
     needs: pin
-    # After a catalog publication, only build when the pin changed.
+    # After a catalog check, only build when the pin changed.
     if: ${{ github.event_name != 'workflow_run' || needs.pin.outputs.updated == 'true' }}
     strategy:
       fail-fast: false

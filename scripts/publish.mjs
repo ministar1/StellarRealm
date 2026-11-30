@@ -6,9 +6,9 @@ import { produceArtifactSet } from "./package-artifacts.mjs";
 import { getPublicWorkspacePackages } from "./release-packages.mjs";
 import { execNpmSync } from "./npm-command.mjs";
 
-const dryRun = process.argv.includes("--dry-run");
-const unknownArgs = process.argv.slice(2).filter((arg) => arg !== "--dry-run");
-if (unknownArgs.length > 0) throw new Error("Usage: node scripts/publish.mjs [--dry-run]");
+if (process.argv.length !== 3 || process.argv[2] !== "--dry-run") {
+	throw new Error("This fork distributes GitHub release binaries. Use --dry-run to inspect npm tarballs.");
+}
 
 function isPublished(name, version) {
 	try {
@@ -38,21 +38,20 @@ for (const pkg of packages) {
 	}
 }
 
-console.log(`Publishing pi packages at ${versions[0]}${dryRun ? " (dry run)" : ""}\n`);
+console.log(`Checking pi packages at ${versions[0]} (dry run)\n`);
 const artifactSet = produceArtifactSet({ build: false, repoRoot });
 try {
 	const packageStates = artifactSet.packages.map((pkg) => ({ ...pkg, published: isPublished(pkg.name, pkg.version) }));
 	for (const pkg of packageStates) {
 		console.log(`${pkg.name}@${pkg.version} ${pkg.published ? "is already published" : "is ready to publish"}: ${pkg.tarballPath}`);
 	}
-	console.log(dryRun ? "\nDry-running tarball publication with provenance.\n" : "\nAll packages packed; starting publication.\n");
+	console.log("\nDry-running tarball publication with provenance.\n");
 	for (const pkg of packageStates) {
 		if (pkg.published) {
 			console.log(`Skipping ${pkg.name}@${pkg.version}: already published\n`);
 			continue;
 		}
-		const args = ["publish", pkg.tarballPath, "--access", "public", "--provenance", "--ignore-scripts"];
-		if (dryRun) args.push("--dry-run");
+		const args = ["publish", pkg.tarballPath, "--access", "public", "--provenance", "--ignore-scripts", "--dry-run"];
 		execNpmSync(args, {
 			cwd: packageByName.get(pkg.name).directory,
 			stdio: "inherit",

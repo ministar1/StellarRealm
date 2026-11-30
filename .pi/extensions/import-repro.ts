@@ -1,6 +1,5 @@
 /**
- * Import a pi session shared as a gist by the issue-analysis CI workflow
- * (.github/workflows/issue-analysis.yml), or a .jsonl session file served at a URL,
+ * Import a shared Pi session from a GitHub gist or a .jsonl file served at a URL,
  * and switch to it.
  *
  * The session ran in another checkout (the CI job's high-entropy directory, or a

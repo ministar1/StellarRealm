@@ -6,12 +6,12 @@
 #
 #   ./scripts/package-app.sh          ad-hoc signed, no notarization, no updater: a local test of the bundle
 #
-# Environment (all optional; CI sets them, .github/workflows/p2-mac-nightly.yml):
+# Optional environment for signed distribution:
 #   SIGN_IDENTITY                             codesign identity, e.g. "Developer ID Application: … (TEAMID)"
 #   NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER  App Store Connect API key (.p8 file) for notarytool
 #   SPARKLE_PUBLIC_KEY                        Sparkle's EdDSA public key: the app gets the feed and updates itself
 #   SPARKLE_KEY_FILE                          its private key file, to sign the DMG for Sparkle
-#   FEED_URL                                  the appcast; default: pkg.earendil.com's nightly channel
+#   FEED_URL                                  your appcast URL, required with SPARKLE_PUBLIC_KEY
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$(cd ../.. && pwd)"
@@ -19,7 +19,6 @@ root="$(cd ../.. && pwd)"
 NODE_VERSION=v26.13.1
 NODE_SHA256=af6202f5370a3a5209e85dc543758dfd9f44c8726626a236730cd603a67a8559
 MINIMUM_SYSTEM_VERSION=14.0
-FEED_URL="${FEED_URL:-https://pkg.earendil.com/-/apps/pi-mac/nightly/appcast.xml}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
 work=build/package
@@ -85,7 +84,7 @@ set_plist CFBundleShortVersionString string "$short_version"
 set_plist LSMinimumSystemVersion string "$MINIMUM_SYSTEM_VERSION"
 set_plist PiCommit string "$sha"
 if [ -n "${SPARKLE_PUBLIC_KEY:-}" ]; then
-	set_plist SUFeedURL string "$FEED_URL"
+	set_plist SUFeedURL string "${FEED_URL:?Set FEED_URL to your signed update feed}"
 	set_plist SUPublicEDKey string "$SPARKLE_PUBLIC_KEY"
 	set_plist SUEnableAutomaticChecks bool true
 	# Downloads in the background and installs when Pi quits.

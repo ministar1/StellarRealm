@@ -25,6 +25,14 @@ import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { handlePackageCommand } from "../src/package-manager-cli.ts";
 import { allowNetwork } from "./test-network-env.ts";
 
+const channel = vi.hoisted(() => ({ url: undefined as string | undefined }));
+vi.mock("../src/config.ts", async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	get RELEASE_MANIFEST_URL() {
+		return channel.url;
+	},
+}));
+
 describe("package commands", () => {
 	let tempDir: string;
 	let agentDir: string;
@@ -104,7 +112,7 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 			"fetch",
 			vi.fn(async (input: string | URL | Request) => {
 				const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-				if (url === "https://pi.dev/api/latest-version") {
+				if (url === "https://updates.example.test/latest") {
 					return Response.json({ packageName: PACKAGE_NAME, version: targetVersion });
 				}
 				const releaseUrl = `https://example.test/api/installer/releases/${targetVersion}`;
@@ -139,6 +147,7 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 	}
 
 	beforeEach(() => {
+		channel.url = "https://updates.example.test/latest";
 		allowNetwork();
 		tempDir = join(tmpdir(), `pi-package-commands-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 		agentDir = join(tempDir, "agent");
@@ -707,6 +716,22 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 			expect(process.exitCode).toBe(1);
 		} finally {
 			errorSpy.mockRestore();
+		}
+	});
+
+	it("reports manual updates for a distribution without a manifest, even with --force", async () => {
+		channel.url = undefined;
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+		vi.stubEnv("PI_SELF_UPDATE_COMMAND", "unreachable");
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			await runPackageCommandDirectly(["update", "--self", "--force"]);
+			expect(process.exitCode).toBe(1);
+			expect(log).toHaveBeenCalledWith(expect.stringContaining("github.com/ministar1/StellarRealm"));
+			expect(fetchMock).not.toHaveBeenCalled();
+		} finally {
+			log.mockRestore();
 		}
 	});
 
