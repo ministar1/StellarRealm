@@ -331,7 +331,7 @@ export function printHelp(extensionFlags?: ExtensionFlag[]): void {
 					})
 					.join("\n")}\n`
 			: "";
-	console.log(`${chalk.bold(APP_NAME)} - AI coding assistant with read, bash, edit, write tools
+	console.log(`${chalk.bold(APP_NAME)} - AI coding assistant with read, bash, edit, write, grep, find, codemode tools
 
 ${chalk.bold("Usage:")}
   ${APP_NAME} [options] [--] [@files...] [messages...]
@@ -453,8 +453,8 @@ ${chalk.bold("Examples:")}
   # Read-only mode (no file modifications possible)
   ${APP_NAME} --tools read,grep,find,ls -p "Review the code in src/"
 
-  # Add codemode to the default tools
-  ${APP_NAME} --tools +codemode
+  # Add ls to the default tools
+  ${APP_NAME} --tools +ls
 
   # Codemode with only the tools of one MCP server
   ${APP_NAME} --tools read,bash,codemode,'mcp__radius__*'
@@ -525,8 +525,8 @@ ${chalk.bold("Built-in Tool Names:")}
   powershell - Execute PowerShell commands on Windows
   edit       - Edit files with find/replace
   write      - Write files (creates/overwrites)
-  grep       - Search file contents (read-only, off by default)
-  find       - Find files by glob pattern (read-only, off by default)
+  grep       - Search file contents (read-only)
+  find       - Find files by glob pattern (read-only)
   ls         - List directory contents (read-only, off by default)
 `);
 }
