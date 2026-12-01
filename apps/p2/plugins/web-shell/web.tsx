@@ -15,6 +15,7 @@ import {
 	startNavigation,
 } from "@p2/app/v1/web";
 import { useEffect } from "react";
+import { CommandReference } from "./CommandReference.tsx";
 import { SHELL_COMMANDS, SHELL_PAGES } from "./commands.tsx";
 
 function App() {
@@ -50,7 +51,7 @@ function App() {
 
 export default defineFacet((host) => {
 	contribute(host, "p2.web-shell", (self) => {
-		self.contribute(Slots, { app: App });
+		self.contribute(Slots, { app: App, "overlay:command-reference": CommandReference });
 		self.contribute(Commands, SHELL_COMMANDS);
 		self.contribute(CommandPages, SHELL_PAGES);
 	});

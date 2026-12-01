@@ -478,6 +478,26 @@ export const SidebarView = memo(function SidebarView({
 			render={<nav aria-label={label} />}
 			collapsed={false}
 			onCollapsedChange={(collapse) => collapse && onCollapseSidebar()}
+			onKeyDown={(event) => {
+				if (
+					event.defaultPrevented ||
+					event.altKey ||
+					event.ctrlKey ||
+					event.metaKey ||
+					event.shiftKey ||
+					(event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
+					!(event.target instanceof HTMLElement) ||
+					!event.target.matches(".nav-link")
+				)
+					return;
+				const links = [...event.currentTarget.querySelectorAll<HTMLElement>(".nav-link:not(:disabled)")].filter(
+					(link) => link.getClientRects().length > 0,
+				);
+				const index = links.indexOf(event.target);
+				if (index < 0) return;
+				event.preventDefault();
+				links[index + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+			}}
 		>
 			<Sidebar.Header className="drawer-top">{header}</Sidebar.Header>
 			<Sidebar.Content className="session-scroll">{content}</Sidebar.Content>

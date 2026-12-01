@@ -16,6 +16,7 @@ export {
 	useCommandTarget,
 } from "../../web/command-menu/context.ts";
 export {
+	bindingLabel,
 	type KeyBinding,
 	listenModifierTap,
 	MODIFIER_TAPS,
@@ -30,6 +31,7 @@ export {
 	useCommandMenuRow,
 	useCommandRouteTarget,
 	useCommandTargetRow,
+	useOpenCommandMenu,
 } from "../../web/command-menu/targets.ts";
 export { conversationKey } from "../../web/composer-focus.ts";
 export * from "../../web/composer-state.tsx";

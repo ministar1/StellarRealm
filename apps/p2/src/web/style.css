@@ -472,6 +472,64 @@ textarea.input {
 .chat-view {
 	display: contents;
 }
+.chat:has(.session-status-panel) {
+	container: session-chat / inline-size;
+	--status-width: calc(15rem + var(--row));
+}
+.session-status-panel {
+	flex: none;
+	max-height: min(18%, 6rem);
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding: var(--s1) var(--x);
+	border-bottom: 1px solid var(--line);
+	font-size: var(--fs-xs);
+}
+.session-status-panel dl {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+	gap: var(--s1) var(--s4);
+	margin: 0;
+}
+.session-status-panel dl > div {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--s2);
+}
+.session-status-panel dt {
+	flex: none;
+	color: var(--muted);
+}
+.session-status-panel dd {
+	min-width: 0;
+	margin: 0;
+	font-family: var(--mono);
+	text-align: end;
+	overflow-wrap: anywhere;
+}
+/* Size against the chat pane: opening the workspace or enlarging the sidebar can make even a desktop pane narrow. */
+@container session-chat (min-width: 850px) {
+	.session-status-panel {
+		position: absolute;
+		inset-block-start: 0;
+		inset-inline-end: 0;
+		width: var(--status-width);
+		max-height: 100%;
+		padding: var(--s3) var(--x);
+		/* Keep scrollable values clear of the command-reference handle at the screen edge. */
+		padding-inline-end: calc(var(--row) + var(--s2));
+		border-bottom: 0;
+	}
+	.session-status-panel dl {
+		grid-template-columns: 1fr;
+		gap: var(--s2);
+	}
+	.transcript,
+	.dock {
+		margin-inline-end: var(--status-width);
+	}
+}
 .drop-overlay {
 	position: absolute;
 	inset: var(--s2);

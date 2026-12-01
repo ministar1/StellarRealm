@@ -1,6 +1,6 @@
 // The web's default key table: modifier shortcuts by binding id, starting with the command menu's. A later keybinding
 // table (and shortcuts for commands) extends it instead of checking keys in place.
-import { APPLE } from "../input-hints.ts";
+import { APPLE, primaryChord } from "../input-hints.ts";
 
 /** A key pressed with the platform's primary modifier (Cmd on macOS, Ctrl elsewhere) and no other modifier. */
 export type KeyChord = { readonly key: string };
@@ -13,6 +13,10 @@ export const DEFAULT_KEYS = {
 } as const satisfies Readonly<Record<string, readonly KeyChord[]>>;
 
 export type KeyBinding = keyof typeof DEFAULT_KEYS;
+
+/** The shortcut shown in the UI, using the same key table as the keyboard handler. */
+export const bindingLabel = (binding: KeyBinding): string =>
+	DEFAULT_KEYS[binding].map((chord) => primaryChord(chord.key)).join(" / ");
 
 /** Whether `event` presses one of `binding`'s chords. */
 export function matchesBinding(event: KeyboardEvent, binding: KeyBinding): boolean {

@@ -58,6 +58,7 @@ export function NavRow({
 					type="button"
 					className={link}
 					title={title}
+					aria-current={selected ? "page" : undefined}
 					aria-expanded={expanded}
 					aria-controls={controlsId}
 					onClick={onActivate}

@@ -16,6 +16,12 @@ export const CommandTargetsContext = createContext<TargetSources | undefined>(un
 export const currentTarget = (sources: TargetSources): CommandTarget | undefined =>
 	sources.hovered ?? sources.focused ?? sources.route;
 
+/** Opens the menu on the same target as its keyboard shortcut. */
+export function useOpenCommandMenu(): () => void {
+	const sources = useTargetSources();
+	return () => pushMenu(currentTarget(sources));
+}
+
 /**
  * Registers what the main area shows (the open session, a subagent's conversation, the new-session screen) as the
  * menu's target while mounted. One view at a time calls it: the main area shows one.

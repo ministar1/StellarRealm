@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { closeLayers, Slot, SlotList, useCanWrite, useDrawer, useRoute, useUnshownLayers } from "../runtime/web.tsx";
 import { CommandMenu } from "./command-menu/CommandMenu.tsx";
 import { useComposerState } from "./composer-state.tsx";
@@ -6,7 +6,7 @@ import { useDragSize } from "./drag-size.ts";
 import { useDrawerSwipe } from "./drawer-swipe.ts";
 import { OwnerNotices } from "./OwnerNotices.tsx";
 import { SettingsSectionSheets } from "./SettingsNav.tsx";
-import { useSidebarCollapsed } from "./sidebar.ts";
+import { SIDEBAR_DOCKS, useSidebarCollapsed } from "./sidebar.ts";
 
 /** The app's layout with the command menu (Cmd+K) over it: its pages read the new-session and composer state. */
 export function AppLayout() {
@@ -22,12 +22,21 @@ function Layout() {
 	const drawer = useDrawer(),
 		route = useRoute(),
 		collapsed = useSidebarCollapsed();
-	// Files dropped go to the composer: a list page (`Route.page`) has none.
-	const canDrop = useCanWrite(route.session) && route.page === undefined;
+	// The composer accepts focus and file drops on writable chat screens.
+	const canCompose = useCanWrite(route.session) && route.page === undefined;
 	const { addFiles, focus } = useComposerState();
 	const [draggingFiles, setDraggingFiles] = useState(false);
 	const dragDepth = useRef(0);
 	const swipe = useDrawerSwipe();
+	const wasCollapsed = useRef(collapsed);
+	useLayoutEffect(() => {
+		if (wasCollapsed.current && !collapsed && swipe.drawer.current) {
+			const links = swipe.drawer.current.querySelectorAll<HTMLElement>("nav a[href], nav [aria-current=page]");
+			const visible = [...links].filter((link) => link.getClientRects().length > 0);
+			(visible.find((link) => link.ariaCurrent === "page") ?? visible[0])?.focus();
+		}
+		wasCollapsed.current = collapsed;
+	}, [collapsed, swipe.drawer]);
 	// Docked width (from 900px), dragged at the inline end and remembered per browser; the phone drawer ignores it.
 	const width = useDragSize("pi-sidebar-width", "--sidebar-width");
 	const startResize = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -45,7 +54,25 @@ function Layout() {
 	useUnshownLayers();
 	return (
 		<div className={`app ${drawer ? "drawer-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
-			<aside className="drawer" ref={swipe.drawer} style={width.style}>
+			<aside
+				className="drawer"
+				ref={swipe.drawer}
+				style={width.style}
+				onKeyDown={(event) => {
+					if (
+						event.key === "Escape" &&
+						!event.defaultPrevented &&
+						canCompose &&
+						!route.layers.length &&
+						window.matchMedia(SIDEBAR_DOCKS).matches &&
+						event.target instanceof Node &&
+						event.currentTarget.contains(event.target)
+					) {
+						event.preventDefault();
+						focus();
+					}
+				}}
+			>
 				<Slot name="sidebar" />
 				<button
 					type="button"
@@ -67,13 +94,13 @@ function Layout() {
 				ref={swipe.main}
 				className={`main ${draggingFiles ? "dragging-files" : ""} ${route.session || route.page !== undefined ? "" : "new-session-view"}`}
 				onDragEnter={(event) => {
-					if (!canDrop || ![...event.dataTransfer.items].some((item) => item.kind === "file")) return;
+					if (!canCompose || ![...event.dataTransfer.items].some((item) => item.kind === "file")) return;
 					event.preventDefault();
 					dragDepth.current++;
 					setDraggingFiles(true);
 				}}
 				onDragOver={(event) => {
-					if (!canDrop || ![...event.dataTransfer.items].some((item) => item.kind === "file")) return;
+					if (!canCompose || ![...event.dataTransfer.items].some((item) => item.kind === "file")) return;
 					event.preventDefault();
 					event.dataTransfer.dropEffect = "copy";
 				}}
@@ -84,7 +111,7 @@ function Layout() {
 					if (dragDepth.current === 0) setDraggingFiles(false);
 				}}
 				onDrop={(event) => {
-					if (!canDrop) return;
+					if (!canCompose) return;
 					event.preventDefault();
 					dragDepth.current = 0;
 					setDraggingFiles(false);

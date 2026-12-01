@@ -107,6 +107,8 @@ type Gap = Extract<TranscriptItem, { kind: "gap" }>;
 
 export type Transcript = {
 	items: Item[];
+	/** Committed responses in the loaded history. A window or a gap makes toolCalls a lower bound. */
+	responseStats?: { toolCalls: number; incomplete: boolean; latest?: AssistantMessage };
 	/** More entries exist before the first item (`TranscriptStore.loadEarlier`). */
 	earlier: boolean;
 	busy: boolean;
@@ -316,11 +318,20 @@ export function buildTranscript(
 	const busy = Boolean(live?.run);
 	const results = new Map<string, ToolResultMessage>();
 	let latest: EntryRecord | undefined;
+	let latestMessage: AssistantMessage | undefined;
+	let incomplete = false;
 	for (const item of view.items) {
-		if (item.kind !== "entry") continue;
+		if (item.kind !== "entry") {
+			incomplete = true;
+			latestMessage = undefined;
+			continue;
+		}
 		const message = item.entry.model?.[0];
 		if (message?.role === "toolResult") results.set(message.toolCallId, message);
-		else if (message?.role === "assistant") latest = item.entry;
+		else if (message?.role === "assistant") {
+			latest = item.entry;
+			latestMessage = message;
+		}
 	}
 	const slots = new Map<string, ToolSlot>((live?.tools ?? []).map((slot) => [slot.callId, slot]));
 	// Nested slots by the model-issued call they descend from; the list holds parents before their children.
@@ -334,6 +345,7 @@ export function buildTranscript(
 		else nested.set(root, [slot]);
 	}
 	const called = new Set<string>();
+	let toolCalls = 0;
 	/** Keys of responses already placed: a second response started in the same millisecond keys by its entry. */
 	const responseKeys = new Set<string>();
 	const items: Item[] = [];
@@ -437,6 +449,7 @@ export function buildTranscript(
 			// response without a result or slot are pending while busy; older ones were interrupted.
 			const current = entry === latest;
 			const calls = message.content.flatMap((part) => (part.type === "toolCall" ? [part] : []));
+			toolCalls += calls.length;
 			for (const call of calls) called.add(call.id);
 			// What this entry's card shows besides the entry: each call's result and live slot, and whether a call with
 			// neither is pending or interrupted. Ending a run thus rebuilds only cards with unfinished calls.
@@ -542,6 +555,7 @@ export function buildTranscript(
 	}
 	return {
 		items,
+		responseStats: { toolCalls, incomplete, latest: latestMessage },
 		earlier: view.items[0]?.kind === "earlier",
 		busy,
 		// Keep one stable activity signal through thinking, text, tools and compaction.

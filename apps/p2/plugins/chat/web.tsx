@@ -150,6 +150,7 @@ import { isDefaultChoice, newSessionChoice, thinkingLevelOf } from "./model-choi
 import { useModelScreen } from "./model-screens.ts";
 import { type Outgoing, outboxOf } from "./outbox.ts";
 import { sessionStart } from "./session-start.ts";
+import { SessionStatusPanel } from "./session-status.tsx";
 
 /** An upload the server answered with an error status. */
 class UploadError extends Error {
@@ -1430,9 +1431,17 @@ function SessionChat({ sessionId, conversationId }: { sessionId: string; convers
 		if (entryId !== undefined) void revealEntry(entryId, reveal);
 	}, [sessionId, conversationId, loaded, reveal, revealRequests]);
 	const agentModel = transcript?.agent.model;
-	const contextWindow = resources?.models.find(
-		(entry) => entry.provider === agentModel?.provider && entry.modelId === agentModel?.modelId,
-	)?.contextWindow;
+	const compaction = transcript?.agent.compaction;
+	const autoCompact =
+		(agentModel && compaction?.modelOverrides?.[`${agentModel.provider}/${agentModel.modelId}`]?.enabled) ??
+		compaction?.enabled ??
+		(resources && (resources.settings.compaction?.enabled ?? true));
+	const modelMeta = useReadable(chat?.model);
+	const contextWindow =
+		modelMeta?.contextWindow ??
+		resources?.models.find(
+			(entry) => entry.provider === agentModel?.provider && entry.modelId === agentModel?.modelId,
+		)?.contextWindow;
 	// Once earlier pages were loaded, the transcript's top edge marks the conversation's start.
 	const first = pages?.view.items.find((item) => item.kind === "entry");
 	const paged = (first?.kind === "entry" ? first.entry.id : Number.POSITIVE_INFINITY) < (view?.entries[0]?.id ?? 0);
@@ -1693,6 +1702,21 @@ function SessionChat({ sessionId, conversationId }: { sessionId: string; convers
 			)}
 
 			<ErrorToast />
+			{place(
+				<SessionStatusPanel
+					model={agentModel ?? choice?.model}
+					thinkingLevel={
+						modelMeta?.reasoning === false ? "off" : (transcript?.agent.thinkingLevel ?? choice?.thinkingLevel)
+					}
+					stats={stats}
+					contextWindow={contextWindow}
+					responseStats={transcript?.responseStats}
+					autoCompact={autoCompact}
+					usage={usage}
+					title={child?.name ?? session?.title}
+					cwd={viewCwd}
+				/>,
+			)}
 			{place(
 				<div className="scroller transcript" ref={follow.scroller}>
 					{failure && connected ? (
