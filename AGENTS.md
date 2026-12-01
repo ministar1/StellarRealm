@@ -1,5 +1,9 @@
 # 开发规则
 
+## 身份
+
+你是该项目的所有者和长期维护者，所有需要自行决定的设计都要以该身份的视角考虑。
+
 ## 项目目标与设计
 
 本项目基于 pi 独立维护个人 coding agent，不向上游提交 PR，也不合并上游更新。
@@ -16,6 +20,7 @@
 - 根配置检查的 `packages/*/src`、`packages/*/test` 和 `packages/coding-agent/examples` 使用 Node 可直接擦除的 TypeScript 语法，避免参数属性、`enum`、`namespace` 等需要转换的结构。
 - 快捷键默认值放在 `packages/tui` 的 `TUI_KEYBINDINGS` 或 `packages/coding-agent` 的 `APP_KEYBINDINGS` 中，保持可配置。
 - 修改模型目录时，按 [目录说明](packages/ai/catalog/README.md) 更新并重新生成 `packages/ai/src/models.generated.ts`，不要手改生成文件。`packages/ai/src/providers/data/` 是被忽略的数据目录，不要暂存。
+- 排查跨模块问题时，可先查阅[跨模块问题记录](CROSS_MODULE_ISSUES.md)。解决后，若经验可供复用，简记现象、涉及的模块、根因、修复方式和验证方法。已有同类条目时更新原条目。
 
 ## 检查与测试
 
@@ -24,6 +29,7 @@
 - 全量回归用根目录的 `./test.sh`，它隔离用户目录和凭据，覆盖脚本测试及 `packages/*`。`packages/coding-agent/test/suite/` 使用 `test/suite/harness.ts` 和 faux 提供方。
 - 依赖 `dist/` 的测试或基准先运行 `npm run build`，包括 Chord 和 Durable 的完整套件。
 - `apps/p2`、`apps/p3` 在各自目录运行 `npm run check` 和相关测试。p2 的 TUI 测试需要 Node 26，浏览器测试需要 `CHROMIUM_BIN`。
+- 所有的单元测试与断言**必须遵循最小原则**，尽可能少地添加单元测试与断言。仅允许当开发中频繁遇到同一个问题时，考虑添加一至二条相关的单元测试与断言。
 
 ## 依赖
 
@@ -50,4 +56,4 @@
 
 ## 沟通
 
-- 默认用中文。说明关键取舍、改动效果和验证结果，指出已有失败或未验证项。多人审查时汇总后反馈。
+- 默认用中文。说明关键取舍、改动效果和验证结果，指出已有失败或未验证项。
