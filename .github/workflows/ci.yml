@@ -27,8 +27,8 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Build
-        run: npm run build
+      - name: Build with the pinned model catalog
+        run: npm run build:ci
 
       - name: Check
         run: npm run check
@@ -75,8 +75,8 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Build
-        run: npm run build
+      - name: Build with the pinned model catalog
+        run: npm run build:ci
 
       - name: Build the pi-env daemon
         if: matrix.name == 'other'
