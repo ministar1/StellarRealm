@@ -88,6 +88,23 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 	}
 }
 
+function carriesOutput(event: AssistantMessageEvent): boolean {
+	if ("delta" in event) return event.delta.length > 0;
+	if (!("contentIndex" in event)) return false;
+	// Some providers deliver text or a tool name with the block's opening event.
+	const block = event.partial.content[event.contentIndex];
+	switch (block?.type) {
+		case "text":
+			return block.text.length > 0;
+		case "thinking":
+			return block.thinking.length > 0;
+		case "toolCall":
+			return block.name.length > 0;
+		default:
+			return false;
+	}
+}
+
 /**
  * Event stream of one assistant response. It also times the response: the final message (`done` or `error` event, or
  * the result passed to `end()`) gets `durationMs`, measured with a monotonic clock from the stream's creation, unless
@@ -97,6 +114,7 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 export class AssistantMessageEventStream extends EventStream<AssistantMessageEvent, AssistantMessage> {
 	readonly #startedAt = Date.now();
 	readonly #startedAtMonotonic = performance.now();
+	#timeToFirstTokenMs?: number;
 
 	constructor() {
 		super(
@@ -115,6 +133,9 @@ export class AssistantMessageEventStream extends EventStream<AssistantMessageEve
 	override push(event: AssistantMessageEvent): void {
 		if (event.type === "done") this.#time(event.message);
 		else if (event.type === "error") this.#time(event.error);
+		else if (this.#timeToFirstTokenMs === undefined && carriesOutput(event)) {
+			this.#timeToFirstTokenMs = this.#elapsedMs();
+		}
 		super.push(event);
 	}
 
@@ -125,7 +146,12 @@ export class AssistantMessageEventStream extends EventStream<AssistantMessageEve
 
 	#time(message: AssistantMessage): void {
 		if (this.done || message.durationMs !== undefined || message.timestamp < this.#startedAt) return;
-		message.durationMs = Math.max(0, Math.round(performance.now() - this.#startedAtMonotonic));
+		message.durationMs = this.#elapsedMs();
+		if (this.#timeToFirstTokenMs !== undefined) message.timeToFirstTokenMs ??= this.#timeToFirstTokenMs;
+	}
+
+	#elapsedMs(): number {
+		return Math.max(0, Math.round(performance.now() - this.#startedAtMonotonic));
 	}
 }
 

@@ -167,6 +167,9 @@ export interface KeybindingHints {
  * Each mode (interactive, RPC, print) provides its own implementation.
  */
 export interface ExtensionUIContext {
+	/** Current terminal layout, when the host is an interactive TUI. */
+	getTuiMode?(): TUI["mode"];
+
 	/** Show a selector and return the user's choice. */
 	select(title: string, options: string[], opts?: ExtensionUIDialogOptions): Promise<string | undefined>;
 

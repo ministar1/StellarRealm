@@ -5,6 +5,7 @@ import { createChatViewport } from "../src/modes/interactive/chat-viewport.ts";
 describe("chat viewport", () => {
 	test("defaults the transcript scrollbar to auto and accepts overrides", () => {
 		const automatic = createChatViewport({
+			statusBar: new Container(),
 			document: new Container(),
 			pendingMessages: new Container(),
 			status: new Container(),
@@ -12,6 +13,7 @@ describe("chat viewport", () => {
 			footer: new Container(),
 		});
 		const hidden = createChatViewport({
+			statusBar: new Container(),
 			document: new Container(),
 			pendingMessages: new Container(),
 			status: new Container(),

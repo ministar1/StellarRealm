@@ -5,6 +5,7 @@
 ### Changed
 
 - Replaced the bundled `dark` and `light` themes with [Inkstone](docs/themes.md#inkstone), a dark palette with warm text and teal accents. Existing theme preferences use `inkstone` for `dark` and the default `system` for `light`, unless a custom theme supplies that name.
+- Fullscreen mode groups model, thinking level, context, tool calls, response timing and footer details in a fixed Chinese status bar at the top right. Output speed excludes time spent waiting for the first token.
 - CLI self-update is disabled in this fork. Extension and model catalog updates remain available.
 - New sessions enable `grep`, `find`, and `codemode` alongside the existing default tools.
 
