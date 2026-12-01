@@ -692,6 +692,8 @@ pi.on("agent_settled", async (event, ctx) => {
 });
 ```
 
+Both `turn_end` and `agent_before_settle` handlers receive an `ExtensionBoundaryContext`. Its `ctx.tools` lists callable tools. Use `await ctx.executeTool(name, args)` to run one through the session's validation, permission and result hooks. Check `outcome.isError` and use `outcome.result.content` for the processed result. To share the result with the next model request, include its selected content blocks in a `custom_message` boundary entry. These calls emit tool execution events and are cancelled when the handler returns or its activity is aborted.
+
 If the run is aborted while `agent_before_settle` handlers are running, valid returned entries are still committed, but requested continuation is suppressed. Work requested from `agent_settled` is deferred until every settled handler completes, so notification dispatch is non-reentrant.
 
 #### ui_prompt_start / ui_prompt_end

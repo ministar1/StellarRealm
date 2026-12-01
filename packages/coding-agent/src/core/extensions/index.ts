@@ -77,6 +77,7 @@ export type {
 	ExtensionActions,
 	// API
 	ExtensionAPI,
+	ExtensionBoundaryContext,
 	ExtensionCommandContext,
 	ExtensionCommandContextActions,
 	ExtensionContext,

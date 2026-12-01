@@ -13,6 +13,7 @@
  * Modes use this class and add their own I/O layer on top.
  */
 
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import {
@@ -24,6 +25,7 @@ import {
 	type AgentMessage,
 	type AgentState,
 	type AgentTool,
+	type AgentToolCall,
 	type AgentToolCallOutcome,
 	type BeforeToolCallContext,
 	type BeforeToolCallResult,
@@ -87,6 +89,7 @@ import {
 	type BoundaryContextPreview,
 	type ContextUsage,
 	type ExecuteToolOptions,
+	type ExtensionBoundaryContext,
 	type ExtensionCommandContextActions,
 	type ExtensionErrorListener,
 	type ExtensionMode,
@@ -461,8 +464,7 @@ export class AgentSession {
 	private readonly _boundaryDispatchedMessages = new WeakSet<object>();
 	private _lastAssistantMessage: AssistantMessage | undefined;
 	private _lastActivityOutcome: AgentActivityOutcome = "completed";
-	private _isBeforeSettle = false;
-	private _abortDuringBeforeSettle = false;
+	private _beforeSettleAbort?: AbortController;
 	private _isEmittingAgentSettled = false;
 	private readonly _deferredSettledActions: Array<() => Promise<void>> = [];
 
@@ -801,32 +803,74 @@ export class AgentSession {
 		this._nestedToolCalls ??= new NestedToolCallRunner({
 			getTools: () => this._getCallableTools(),
 			isSequential: () => this.agent.toolExecution === "sequential",
-			runToolCall: (toolCall, parentId, signal, onUpdate) => {
-				const assistantMessage = this._findLastAssistantMessage();
-				if (!assistantMessage) {
-					return Promise.resolve({
-						toolCall,
-						result: { content: [{ type: "text", text: "No assistant message issued this call" }], details: {} },
-						isError: true,
-					});
-				}
-				return runToolCall(toolCall, {
-					tools: this._getCallableTools(),
-					assistantMessage,
-					context: { messages: this.agent.state.messages, tools: this.agent.state.tools },
-					beforeToolCall: (context) => this._beforeToolCall(context, parentId),
-					afterToolCall: (context) => this._afterToolCall(context, parentId),
-					signal,
-					onUpdate,
-				});
-			},
-			emit: async (event) => {
-				await this._extensionRunner.emit(event);
-				this._emit(event);
-			},
+			runToolCall: (toolCall, parentId, signal, onUpdate) =>
+				this._runExtensionToolCall(toolCall, { signal, onUpdate }, parentId),
+			emit: (event) => this._emitExecutionEvent(event),
 		});
 		return this._nestedToolCalls.execute(parentToolCallId, name, args, options);
 	}
+
+	private async _emitExecutionEvent(
+		event: ToolExecutionStartEvent | ToolExecutionUpdateEvent | ToolExecutionEndEvent,
+	): Promise<void> {
+		await this._extensionRunner.emit(event);
+		this._emit(event);
+	}
+
+	private async _runExtensionToolCall(
+		toolCall: AgentToolCall,
+		options: ExecuteToolOptions,
+		parentId?: string,
+	): Promise<AgentToolCallOutcome> {
+		const assistantMessage = this._findLastAssistantMessage();
+		if (!assistantMessage) {
+			return {
+				toolCall,
+				result: { content: [{ type: "text", text: "No assistant message available for this call" }], details: {} },
+				isError: true,
+			};
+		}
+		return runToolCall(toolCall, {
+			...options,
+			tools: this._getCallableTools(),
+			assistantMessage,
+			context: { messages: this.agent.state.messages, tools: this.agent.state.tools },
+			beforeToolCall: (ctx) => this._beforeToolCall(ctx, parentId),
+			afterToolCall: (ctx) => this._afterToolCall(ctx, parentId),
+		});
+	}
+
+	private _runBoundaryTool: ExtensionBoundaryContext["executeTool"] = async (name, args, options = {}) => {
+		const toolCall: AgentToolCall = {
+			type: "toolCall",
+			id: `boundary-${randomUUID()}`,
+			name,
+			arguments: (args ?? {}) as AgentToolCall["arguments"],
+		};
+		const call = { toolName: name, toolCallId: toolCall.id, args: toolCall.arguments };
+		await this._emitExecutionEvent({ type: "tool_execution_start", ...call });
+		try {
+			const outcome = await this._runExtensionToolCall(toolCall, {
+				signal: options.signal,
+				onUpdate: async (partialResult) => {
+					options.onUpdate?.(partialResult);
+					await this._emitExecutionEvent({ type: "tool_execution_update", ...call, partialResult });
+				},
+			});
+			await this._emitExecutionEvent({
+				type: "tool_execution_end",
+				toolName: name,
+				toolCallId: toolCall.id,
+				result: outcome.result,
+				isError: outcome.isError,
+				durationMs: outcome.durationMs,
+			});
+			return outcome;
+		} finally {
+			// A boundary tool can itself call nested tools, but has no transcript tool result to own their record.
+			this._nestedToolCalls?.takeRecord(toolCall.id);
+		}
+	};
 
 	/** Whether `projection`, the current session projection, exceeds the compaction threshold of `model`. */
 	private _exceedsCompactionThreshold(model: Model<any>, projection: SessionProjection): boolean {
@@ -939,6 +983,7 @@ export class AgentSession {
 				outcome: this._lastActivityOutcome,
 			},
 			(entries) => this._buildBoundaryContext(entries, "turn_end"),
+			this._runBoundaryTool,
 		);
 		this._commitBoundaryDrafts(boundary.entries);
 		if (boundary.continue && !this._buildBoundaryContext([], "turn_end").canContinue) {
@@ -2101,17 +2146,17 @@ export class AgentSession {
 
 	private async _runBeforeSettleBoundary(): Promise<boolean> {
 		if (!this._extensionRunner.hasHandlers("agent_before_settle")) return this.agent.hasQueuedMessages();
-		this._isBeforeSettle = true;
-		this._abortDuringBeforeSettle = false;
+		this._beforeSettleAbort = new AbortController();
 		try {
 			const result = await this._extensionRunner.emitBoundary(
 				{ type: "agent_before_settle", outcome: this._lastActivityOutcome },
 				(entries) => this._buildBoundaryContext(entries, "agent_before_settle"),
+				this._runBoundaryTool,
 			);
 			this._commitBoundaryDrafts(result.entries);
 			this._flushPendingCustomMessages();
 			const finalContext = this._buildBoundaryContext([], "agent_before_settle");
-			if (this._abortDuringBeforeSettle) return false;
+			if (this._beforeSettleAbort.signal.aborted) return false;
 			const shouldContinue = result.continue || this.agent.hasQueuedMessages();
 			if (shouldContinue && !finalContext.canContinue) {
 				if (result.continue) this._reportInvalidBoundaryContinuation("agent_before_settle");
@@ -2119,7 +2164,7 @@ export class AgentSession {
 			}
 			return shouldContinue;
 		} finally {
-			this._isBeforeSettle = false;
+			this._beforeSettleAbort = undefined;
 		}
 	}
 
@@ -2620,7 +2665,7 @@ export class AgentSession {
 		this.abortRetry();
 		this.abortCompaction();
 		this.abortBranchSummary();
-		if (this._isBeforeSettle) this._abortDuringBeforeSettle = true;
+		this._beforeSettleAbort?.abort();
 		this.agent.abort();
 		await this.waitForIdle();
 	}
@@ -3609,7 +3654,7 @@ export class AgentSession {
 				getScopedModels: () => this._scopedModels,
 				isIdle: () => this.isIdle,
 				isProjectTrusted: () => this.settingsManager.isProjectTrusted(),
-				getSignal: () => this.agent.signal,
+				getSignal: () => this._beforeSettleAbort?.signal ?? this.agent.signal,
 				abort: () => {
 					if (this._extensionAbortHandler) {
 						this._extensionAbortHandler();

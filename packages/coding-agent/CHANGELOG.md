@@ -11,6 +11,7 @@
 
 ### Added
 
+- Added `screenshot_web` and `preview_pdf` for trusted local projects. Configured pages can be rendered automatically after changes and inspected in the next model request. [Visual preview](docs/visual-preview.md)
 - Added a collapsible project session sidebar with Chinese navigation hints to fullscreen mode. Press `F6` to choose a session or `Alt+S` to toggle the sidebar.
 - Added **Startup updates** under `/settings` → **Notices** (`notices.updates`) to turn off automatic changelogs and update notices. Use `/changelog` to view Pi's release history on demand.
 - Added MCP `2026-07-28`, the stateless revision. Pi still starts every connection with `initialize`, so existing servers work as before. Servers that reject `initialize` are spoken to with `2026-07-28`, and their tool list changes are followed with `subscriptions/listen`; a stdio server that exits or refuses `server/discover` after rejecting `initialize` is started once more. `"protocol": "2026-07-28"` in `mcp.json` uses it with servers that speak both revisions. See [Protocol versions](docs/mcp.md#protocol-versions). Based on [#12479](https://github.com/earendil-works/pi/pull/12479) by [@dmmulroy](https://github.com/dmmulroy) ([#10416](https://github.com/earendil-works/pi/issues/10416))
