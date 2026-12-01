@@ -137,13 +137,13 @@ export class SessionSidebar implements Component, Focusable {
 				.filter((session) => session.id !== currentId || getSessionPathKey(session.path) !== currentKey)
 				.map((session) => ({
 					value: session.path,
-					label: `  ${displayTitle(session.name ?? session.firstMessage)}`,
+					label: `  ${displayTitle(session.name ?? (session.messageCount === 0 ? "暂无消息" : session.firstMessage))}`,
 					modified: session.modified.getTime(),
 				}));
 			this.error = undefined;
 		} catch (error) {
 			if (signal.aborted) return;
-			this.error = `Could not load sessions: ${error instanceof Error ? error.message : String(error)}`;
+			this.error = `读取会话失败（${error instanceof Error ? error.message : String(error)}）`;
 		}
 		this.load = undefined;
 		this.rebuildList();
@@ -152,7 +152,7 @@ export class SessionSidebar implements Component, Focusable {
 
 	private rebuildList(): void {
 		const currentPath = this.manager.getSessionFile() ?? "";
-		const title = displayTitle(this.manager.getSessionName() ?? "") || this.activity?.firstMessage || "New session";
+		const title = displayTitle(this.manager.getSessionName() ?? "") || this.activity?.firstMessage || "新会话";
 		const modified = this.activity?.modified || Date.parse(this.manager.getHeader()?.timestamp ?? "");
 		const items: SelectItem[] = [...this.saved];
 		const insertion = this.saved.findIndex((item) => item.modified <= modified);
@@ -172,7 +172,7 @@ export class SessionSidebar implements Component, Focusable {
 		try {
 			if (path && path !== this.manager.getSessionFile()) await this.options.resume(path);
 		} catch (error) {
-			this.error = `Could not resume: ${error instanceof Error ? error.message : String(error)}`;
+			this.error = `打开会话失败（${error instanceof Error ? error.message : String(error)}）`;
 		} finally {
 			this.switching = false;
 			if (this.focused) this.options.focusEditor();
@@ -222,14 +222,24 @@ export class SessionSidebar implements Component, Focusable {
 		}
 		const height = this.options.ui.terminal.rows;
 		if (this.list && this.pageSize !== Math.max(1, height - 3)) this.rebuildList();
-		const lines = [theme.fg(this.focused ? "accent" : "text", theme.bold(" Sessions"))];
+		const lines = [theme.fg(this.focused ? "accent" : "text", theme.bold(" 项目会话"))];
 		if (this.list) lines.push(...this.list.render(width - 1, this.focused));
-		else lines.push(theme.fg("muted", " Loading sessions…"));
-		const focusKey = keyDisplayText("app.session.focusSidebar");
-		const hint = this.focused
-			? `${keyDisplayText("tui.select.confirm")} open · ${focusKey} back`
-			: `${focusKey} focus · ${keyDisplayText("app.session.toggleSidebar")} hide`;
+		else lines.push(theme.fg("muted", " 正在读取会话…"));
 		if (lines.length < height) {
+			const focusKey = keyDisplayText("app.session.focusSidebar");
+			const actions = this.focused
+				? [
+						[keyDisplayText("tui.select.confirm"), "打开"],
+						[focusKey, "返回编辑"],
+					]
+				: [
+						[focusKey, "选择会话"],
+						[keyDisplayText("app.session.toggleSidebar"), "收起"],
+					];
+			const hint = actions
+				.filter(([key]) => key)
+				.map(([key, label]) => `${key} ${label}`)
+				.join(" · ");
 			lines[height - 1] = this.error
 				? theme.fg("warning", replaceControlCharacters(this.error))
 				: theme.fg("dim", ` ${hint}`);

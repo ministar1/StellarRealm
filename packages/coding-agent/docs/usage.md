@@ -6,7 +6,7 @@ Pi may ask whether you trust the working folder before loading its project resou
 
 <p align="center"><img src="images/interactive-mode.png" alt="Pi interactive mode showing a conversation, editor, and status information" width="750"></p>
 
-The transcript shows your prompts, Pi's responses, tool calls, results, and errors. You write prompts and commands in the editor. In fullscreen mode, the status bar at the top right shows the current folder, session, model, thinking level, context usage, tool call count, and accumulated usage and cost. Regular mode shows session details in the footer.
+The transcript shows your prompts, Pi's responses, tool calls, results, and errors. You write prompts and commands in the editor. In fullscreen mode, a fixed panel at the top right lists the model, thinking level, context usage, tool calls, usage totals, and session details on separate rows. On narrow terminals it sits above the transcript. Scroll inside the panel to see additional rows. Regular mode shows session details in the footer.
 
 ## Enter a prompt
 
@@ -22,7 +22,7 @@ To include files or images:
 
 Pi shows each tool call and result while it works. Press `Ctrl+O` to expand or collapse tool output. Press `Ctrl+T` to show or hide thinking blocks.
 
-The startup header lists the instructions and resources Pi loaded. The editor border indicates the current thinking level. The fullscreen status bar stays visible with `quietStartup` enabled. After each model response it shows the time to first token and the average output rate in `tok/s`, measured from the first token to the end of that response. An em dash (—) marks unavailable measurements.
+The startup header lists the instructions and resources Pi loaded. The editor border indicates the current thinking level. The fullscreen status panel stays visible with `quietStartup` enabled. After each model response it shows the time to first token and the average output rate in `tok/s`, measured from the first token to the end of that response. An em dash (—) marks unavailable measurements.
 
 Pi does not ask before every tool call. Review commands and changed files, and use a sandbox for untrusted or unattended work. See [Security](security.md).
 
@@ -56,7 +56,7 @@ Prompt templates, skills, and extensions can add more commands to the same menu.
 
 Pi saves sessions automatically unless session persistence is disabled.
 
-In fullscreen mode, the left sidebar lists sessions in the current project by recent activity. Each row shows the session name or its first prompt. A dot marks the current session. Press `F6` to focus the list, use `↑` or `↓` to select a session, and press `Enter` to open it. Press `Esc` to return to your draft or `Alt+S` to hide or show the sidebar. Below 96 columns the chat uses the full width.
+In fullscreen mode, the left sidebar lists sessions in the current project by recent activity. Each row shows the session name or its first prompt. A dot marks the current session. Press `F6` to focus the list, use `↑` or `↓` to select a session, and press `Enter` to open it. Press `Esc` to return to your draft or `Alt+S` to hide or show the sidebar. The sidebar closes automatically below 96 columns.
 
 - `/new` starts a new session.
 - `/resume` opens another saved session.

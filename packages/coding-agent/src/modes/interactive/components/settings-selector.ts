@@ -27,6 +27,7 @@ import {
 	type WarningSettings,
 } from "../../../core/settings-manager.ts";
 import {
+	DEFAULT_THEME_NAME,
 	getSettingsListTheme,
 	parseAutoThemeSetting,
 	SYSTEM_THEME_NAME,
@@ -285,7 +286,7 @@ function defaultAutomaticThemes(
 	if (autoTheme) return autoTheme;
 
 	const currentFixedTheme = currentThemeSetting.includes("/") ? undefined : currentThemeSetting;
-	const themeName = preferredTheme(availableThemes, currentFixedTheme, SYSTEM_THEME_NAME);
+	const themeName = preferredTheme(availableThemes, currentFixedTheme, DEFAULT_THEME_NAME);
 	return { lightTheme: themeName, darkTheme: themeName };
 }
 
@@ -323,7 +324,7 @@ class ThemeSubmenu extends Container {
 		this.singleTheme = preferredTheme(
 			availableThemes,
 			fixedTheme ?? (autoTheme ? this.getActiveAutomaticTheme() : undefined),
-			SYSTEM_THEME_NAME,
+			DEFAULT_THEME_NAME,
 		);
 
 		if (this.mode === "automatic") {

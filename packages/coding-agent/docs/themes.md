@@ -1,13 +1,13 @@
 # sr 终端主题
 
-sr 自带两套主题。默认的 `system` 跟随终端配色，`inkstone`（墨砚）为深色终端提供固定的纸墨配色。主题也用于导出会话 HTML。
+sr 默认使用 `inkstone`（墨砚）。未指定主题时，每次启动都采用这套深色纸墨配色，切换终端明暗也会保留。想跟随终端配色，可以选择内置的 `system`。主题也用于导出会话 HTML。
 
 <a id="selecting-a-theme"></a>
 <a id="choose-a-theme"></a>
 
 ## 预览与保存
 
-输入 `/settings`，打开 **Theme**，用方向键移到 `inkstone` 即可预览。按 **Enter** 保存，按 **Esc** 恢复进入菜单时的配色。确认后，sr 会将 `"theme": "inkstone"` 写入用户设置，下次启动继续使用。项目单独配置了 `theme` 时，以项目设置为准。参见[设置说明](settings.md#terminal-and-display)。
+输入 `/settings`，打开 **Theme**，用方向键预览其他主题。按 **Enter** 保存，按 **Esc** 恢复进入菜单时的配色。保存后，下次启动会使用所选主题。项目单独配置了 `theme` 时，以项目设置为准。参见[设置说明](settings.md#terminal-and-display)。
 
 要随终端明暗切换，选 **automatic**，分别设置 **Light theme** 和 **Dark theme**，最后选 **Apply**。例如，以下设置会在浅色终端跟随系统，在深色终端使用墨砚。
 

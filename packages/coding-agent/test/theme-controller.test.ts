@@ -75,7 +75,7 @@ describe("InteractiveThemeController", () => {
 		expect(flushSettings).not.toHaveBeenCalled();
 	});
 
-	it("applies the theme immediately and lets startup wait for the colors", async () => {
+	it("applies the system theme immediately and lets startup wait for the colors", async () => {
 		const { ui, queryTerminalColors } = createUi();
 		let answer: (colors: TerminalColors) => void = () => {};
 		queryTerminalColors.mockReturnValue(
@@ -83,7 +83,7 @@ describe("InteractiveThemeController", () => {
 				answer = resolve;
 			}),
 		);
-		const controller = createController(ui, () => SettingsManager.inMemory());
+		const controller = createController(ui, () => SettingsManager.inMemory({ theme: "system" }));
 		controller.applyFromSettings();
 
 		// Grayscale until the terminal answers.
@@ -102,7 +102,7 @@ describe("InteractiveThemeController", () => {
 			lateReply = options.onLateReply!;
 			return {};
 		});
-		const controller = createController(ui, () => SettingsManager.inMemory());
+		const controller = createController(ui, () => SettingsManager.inMemory({ theme: "system" }));
 		controller.applyFromSettings();
 		await flush();
 		expect(theme.getFgAnsi("error")).toBe("\x1b[38;5;1m");
@@ -130,7 +130,7 @@ describe("InteractiveThemeController", () => {
 	it("uses the reported scheme for the system theme when the terminal reports no colors", async () => {
 		vi.stubEnv("COLORFGBG", "");
 		const { ui, emitTerminalColorScheme } = createUi();
-		const controller = createController(ui, () => SettingsManager.inMemory());
+		const controller = createController(ui, () => SettingsManager.inMemory({ theme: "system" }));
 		controller.applyFromSettings();
 		await flush();
 		expect(theme.appearance).toBe("dark");
@@ -140,9 +140,9 @@ describe("InteractiveThemeController", () => {
 		expect(controller.getTerminalTheme()).toBe("light");
 	});
 
-	it("re-renders only when the reported colors change", async () => {
+	it("keeps the default Inkstone theme when the terminal colors change", async () => {
 		const { ui, queryTerminalColors } = createUi();
-		const controller = createController(ui, () => SettingsManager.inMemory({ theme: "inkstone" }));
+		const controller = createController(ui, () => SettingsManager.inMemory());
 		const query = async (colors: TerminalColors) => {
 			queryTerminalColors.mockResolvedValue(colors);
 			controller.applyFromSettings();
@@ -153,6 +153,7 @@ describe("InteractiveThemeController", () => {
 		// A timeout keeps the known colors; erasing them would count as a change and re-render.
 		await query({});
 		await query(structuredClone(DARK));
+		expect(theme.name).toBe("inkstone");
 		expect(ui.requestRender).toHaveBeenCalledOnce();
 	});
 

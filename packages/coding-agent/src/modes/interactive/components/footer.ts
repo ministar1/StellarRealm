@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai/compat";
-import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { type Component, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { AgentSession } from "../../../core/agent-session.ts";
 import { areExperimentalFeaturesEnabled } from "../../../core/experimental.ts";
 import type { ContextUsage } from "../../../core/extensions/types.ts";
@@ -70,20 +70,14 @@ const thinkingLabels: Record<ThinkingLevel, string> = {
 	max: "最高",
 };
 
-/** Fill each row from its right edge, with the highest-priority field first. */
-function statusRows(width: number, fields: string[]): string[] {
-	const rows: string[] = [];
-	let row = "";
-	for (const field of fields) {
-		const part = truncateToWidth(field.replace(/[\r\n\t]/g, " "), width, "…");
-		if (row && visibleWidth(part) + 3 + visibleWidth(row) > width) {
-			rows.push(row);
-			row = "";
-		}
-		row = row ? `${part} · ${row}` : part;
-	}
-	if (row) rows.push(row);
-	return rows.map((line) => " ".repeat(width - visibleWidth(line)) + theme.fg("dim", line));
+function statusRows(width: number, fields: [string, string][]): string[] {
+	return fields.flatMap(([label, rawValue]) => {
+		const value = theme.fg("text", sanitizeStatusText(rawValue));
+		const gap = width - visibleWidth(label) - visibleWidth(value);
+		const heading = theme.fg("muted", truncateToWidth(label, width, "…"));
+		if (gap > 0) return [heading + " ".repeat(gap) + value];
+		return [heading, ...wrapTextWithAnsi(value, width)];
+	});
 }
 
 function formatResponseSpeed(message: AssistantMessage | undefined): string {
@@ -223,23 +217,15 @@ export class FooterComponent implements Component {
 		return `$${cost.toFixed(3)}${subscription ? subscriptionSuffix : ""}`;
 	}
 
-	private getExtensionStatusLine(): string {
+	private getExtensionStatuses(): string[] {
 		return Array.from(this.footerData.getExtensionStatuses())
 			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([, text]) => sanitizeStatusText(text))
-			.join(" ");
+			.map(([, text]) => sanitizeStatusText(text));
 	}
 
 	renderStatusBar(width: number): string[] {
 		if (width <= 0) return [];
 		const { latestResponse, toolCalls, contextUsage, usageTotals, latestCacheHitRate } = this.getSessionStats();
-		const rate = `${formatResponseSpeed(latestResponse)} tok/s`;
-		const speed = `输出速度 ${rate}`;
-		if (visibleWidth(speed) > width) {
-			const compactRate = visibleWidth(rate) <= width ? rate : width >= 5 ? "tok/s" : "—";
-			return statusRows(width, [compactRate]);
-		}
-
 		const first = latestResponse?.timeToFirstTokenMs;
 		let latency = "—";
 		if (first !== undefined && Number.isFinite(first) && first > 0) {
@@ -256,40 +242,39 @@ export class FooterComponent implements Component {
 		if (percent != null && Number.isFinite(percent)) context += `（${percent.toFixed(1)}%）`;
 		if (percent != null && percent > 70) context = theme.fg(percent > 90 ? "error" : "warning", context);
 
-		const fields = [
-			theme.fg("accent", speed),
-			`首字时间 ${latency}`,
-			`工具调用 ${toolCalls} 次`,
-			`上下文占用 ${context}`,
-			`思考强度 ${thinking}`,
-			`模型 ${model?.id ?? "—"}`,
+		const fields: [string, string][] = [
+			["模型", model?.id ?? "—"],
+			["思考强度", thinking],
+			["上下文占用", context],
+			["工具调用", `${toolCalls} 次`],
+			["首字时间", latency],
+			["输出速度", theme.fg("accent", `${formatResponseSpeed(latestResponse)} tok/s`)],
 		];
-		const details: string[] = [];
-		if (model && this.footerData.getAvailableProviderCount() > 1) details.push(`提供方 ${model.provider}`);
+		if (model && this.footerData.getAvailableProviderCount() > 1) fields.push(["提供方", model.provider]);
 		const routed = this.session.routedModel;
 		if (routed) {
-			details.push(`实际模型 ${routed.model.id}`);
-			if (routed.thinkingLevel) details.push(`实际思考强度 ${thinkingLabels[routed.thinkingLevel]}`);
+			fields.push(["实际模型", routed.model.id]);
+			if (routed.thinkingLevel) fields.push(["实际思考强度", thinkingLabels[routed.thinkingLevel]]);
 		}
-		if (usageTotals.input) details.push(`输入 ${formatTokens(usageTotals.input)}`);
-		if (usageTotals.output) details.push(`输出 ${formatTokens(usageTotals.output)}`);
-		if (usageTotals.cacheRead) details.push(`缓存读取 ${formatTokens(usageTotals.cacheRead)}`);
-		if (usageTotals.cacheWrite) details.push(`缓存写入 ${formatTokens(usageTotals.cacheWrite)}`);
+		if (usageTotals.input) fields.push(["输入", formatTokens(usageTotals.input)]);
+		if (usageTotals.output) fields.push(["输出", formatTokens(usageTotals.output)]);
+		if (usageTotals.cacheRead) fields.push(["缓存读取", formatTokens(usageTotals.cacheRead)]);
+		if (usageTotals.cacheWrite) fields.push(["缓存写入", formatTokens(usageTotals.cacheWrite)]);
 		if ((usageTotals.cacheRead || usageTotals.cacheWrite) && latestCacheHitRate !== undefined) {
-			details.push(`缓存命中 ${latestCacheHitRate.toFixed(1)}%`);
+			fields.push(["缓存命中", `${latestCacheHitRate.toFixed(1)}%`]);
 		}
 		const cost = this.getCostText(usageTotals.cost, "（订阅）");
-		if (cost) details.push(`费用 ${cost}`);
-		if (this.autoCompactEnabled) details.push("自动压缩");
-		if (areExperimentalFeaturesEnabled()) details.push("实验功能");
-		const location = [`目录 ${this.getCwd()}`];
+		if (cost) fields.push(["费用", cost]);
+		if (this.autoCompactEnabled) fields.push(["自动压缩", "开启"]);
+		if (areExperimentalFeaturesEnabled()) fields.push(["实验功能", "开启"]);
+		fields.push(["目录", this.getCwd()]);
 		const branch = this.footerData.getGitBranch();
-		if (branch) location.push(`分支 ${branch}`);
+		if (branch) fields.push(["分支", branch]);
 		const name = this.session.sessionManager.getSessionName();
-		if (name) location.push(`会话 ${name}`);
-		fields.push(...details.reverse(), ...location.reverse());
-		const extensions = this.getExtensionStatusLine();
-		if (extensions) fields.push(`扩展 ${extensions}`);
+		if (name) fields.push(["会话", name]);
+		for (const text of this.getExtensionStatuses()) {
+			if (text) fields.push(["扩展", text]);
+		}
 		return statusRows(width, fields);
 	}
 
@@ -420,7 +405,7 @@ export class FooterComponent implements Component {
 		const lines = [pwdLine, dimStatsLeft + dimRemainder];
 
 		// Add extension statuses on a single line, sorted by key alphabetically
-		const statusLine = this.getExtensionStatusLine();
+		const statusLine = this.getExtensionStatuses().join(" ");
 		if (statusLine) {
 			// Truncate to terminal width with dim ellipsis for consistency with footer style
 			lines.push(truncateToWidth(statusLine, width, theme.fg("dim", "...")));
