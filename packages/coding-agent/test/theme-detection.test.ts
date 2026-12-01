@@ -46,14 +46,14 @@ describe("detectTerminalTheme", () => {
 describe("theme color mode", () => {
 	it("uses terminal capabilities", () => {
 		setCapabilities({ images: null, trueColor: false, hyperlinks: false });
-		const ansi256Theme = getThemeByName("dark");
-		if (!ansi256Theme) throw new Error("dark theme not found");
+		const ansi256Theme = getThemeByName("inkstone");
+		if (!ansi256Theme) throw new Error("inkstone theme not found");
 		expect(ansi256Theme.getColorMode()).toBe("256color");
 		expect(ansi256Theme.getFgAnsi("accent")).toMatch(/^\x1b\[38;5;\d+m$/);
 
 		setCapabilities({ images: null, trueColor: true, hyperlinks: false });
-		const truecolorTheme = getThemeByName("dark");
-		if (!truecolorTheme) throw new Error("dark theme not found");
+		const truecolorTheme = getThemeByName("inkstone");
+		if (!truecolorTheme) throw new Error("inkstone theme not found");
 		expect(truecolorTheme.getColorMode()).toBe("truecolor");
 		expect(truecolorTheme.getFgAnsi("accent")).toMatch(/^\x1b\[38;2;\d+;\d+;\d+m$/);
 	});
@@ -61,10 +61,10 @@ describe("theme color mode", () => {
 
 describe("theme setting helpers", () => {
 	it("parses and resolves automatic theme settings", () => {
-		expect(parseAutoThemeSetting("light/dark")).toEqual({ lightTheme: "light", darkTheme: "dark" });
-		expect(resolveThemeSetting("dark", "light")).toBe("dark");
-		expect(resolveThemeSetting("light/dark", "light")).toBe("light");
-		expect(resolveThemeSetting("light/dark", "dark")).toBe("dark");
-		expect(resolveThemeSetting("light/dark/extra", "dark")).toBeUndefined();
+		expect(parseAutoThemeSetting("system/inkstone")).toEqual({ lightTheme: "system", darkTheme: "inkstone" });
+		expect(resolveThemeSetting("inkstone", "light")).toBe("inkstone");
+		expect(resolveThemeSetting("system/inkstone", "light")).toBe("system");
+		expect(resolveThemeSetting("system/inkstone", "dark")).toBe("inkstone");
+		expect(resolveThemeSetting("system/inkstone/extra", "dark")).toBeUndefined();
 	});
 });

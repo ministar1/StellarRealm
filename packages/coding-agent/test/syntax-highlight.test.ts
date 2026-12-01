@@ -103,7 +103,7 @@ describe("syntax highlight renderer", () => {
 describe("theme syntax highlighting", () => {
 	beforeEach(() => {
 		setCapabilities({ images: null, trueColor: true, hyperlinks: false });
-		initTheme("dark");
+		initTheme("inkstone");
 	});
 
 	afterEach(() => {
@@ -129,8 +129,6 @@ describe("theme syntax highlighting", () => {
 
 	// Regression for #11092.
 	it("colors unscoped highlighted code with the theme foreground", () => {
-		initTheme("light");
-
 		const lines = highlightCode("plainIdentifier\nconst answer = 42;", "typescript");
 		const text = theme.getFgAnsi("text");
 

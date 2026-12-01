@@ -61,6 +61,7 @@ export class InteractiveThemeController {
 	private readonly showError: (message: string) => void;
 	private readonly onChanged: () => void;
 	private currentThemeSetting: string | undefined;
+	private previewThemeSetting: string | undefined;
 	// Last reported colors; a query that times out keeps them instead of erasing them.
 	private terminalColors: TerminalColors | undefined;
 	private activeThemeName: string | undefined;
@@ -118,7 +119,7 @@ export class InteractiveThemeController {
 	}
 
 	getThemeSelection(): string | undefined {
-		return this.currentThemeSetting ?? this.getSettingsManager().getThemeSetting() ?? this.activeThemeName;
+		return resolveThemeSetting(this.getThemeSetting()) ?? this.activeThemeName;
 	}
 
 	setThemeName(themeName: string, showError = false): ThemeResult {
@@ -136,6 +137,7 @@ export class InteractiveThemeController {
 	}
 
 	setThemeInstance(themeInstance: Theme): ThemeResult {
+		this.previewThemeSetting = undefined;
 		this.setAutoSync(false);
 		setThemeInstance(themeInstance);
 		this.activeThemeName = "<in-memory>";
@@ -147,6 +149,7 @@ export class InteractiveThemeController {
 		const themeName = resolveThemeSetting(themeSettingOrName, getTerminalTheme()) ?? this.activeThemeName;
 		if (!themeName) return;
 		if (setTheme(themeName, true).success) {
+			this.previewThemeSetting = themeSettingOrName === this.getThemeSelection() ? undefined : themeSettingOrName;
 			this.ui.invalidate();
 			this.ui.requestRender();
 		}
@@ -176,6 +179,7 @@ export class InteractiveThemeController {
 	}
 
 	private applyThemeName(themeName: string, showError = false): ThemeResult {
+		this.previewThemeSetting = undefined;
 		const result = setTheme(themeName, true);
 		this.activeThemeName = result.success ? themeName : SYSTEM_THEME_NAME;
 		this.notifyChanged();
@@ -211,10 +215,13 @@ export class InteractiveThemeController {
 	}
 
 	/**
-	 * Re-apply the setting after the terminal's colors or appearance changed: regenerate the system theme,
-	 * or switch the theme of a pair. Themes set through extensions or previews are left alone.
+	 * Keep the visible preview or saved setting in sync with the terminal's colors and appearance.
 	 */
 	private reapplyForTerminal(): void {
+		if (this.previewThemeSetting !== undefined) {
+			this.preview(this.previewThemeSetting);
+			return;
+		}
 		if (this.activeThemeName === "<in-memory>") return;
 		const themeName = this.resolveThemeName();
 		if (themeName === SYSTEM_THEME_NAME || themeName !== this.activeThemeName) {

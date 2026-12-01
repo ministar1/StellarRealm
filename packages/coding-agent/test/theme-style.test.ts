@@ -15,9 +15,9 @@ type ThemeFile = {
 };
 
 /** Load a copy of a built-in theme, modified by `edit`. */
-function loadTheme(base: "dark" | "light", edit: (theme: ThemeFile) => void = () => {}) {
+function loadTheme(edit: (theme: ThemeFile) => void = () => {}) {
 	const themeJson = JSON.parse(
-		readFileSync(new URL(`../src/modes/interactive/theme/${base}.json`, import.meta.url), "utf8"),
+		readFileSync(new URL("../src/modes/interactive/theme/inkstone.json", import.meta.url), "utf8"),
 	) as ThemeFile;
 	edit(themeJson);
 	const dir = mkdtempSync(join(tmpdir(), "pi-theme-style-"));
@@ -34,28 +34,28 @@ afterEach(() => {
 
 describe("theme styles", () => {
 	it("renders theme tokens the same as the generic text styler", () => {
-		const theme = loadTheme("dark");
+		const theme = loadTheme();
 		expect(theme.style("Ready", { fg: "success", bg: "toolSuccessBg", bold: true })).toBe(
 			styleText("Ready", { fg: theme.colors.success, bg: theme.colors.toolSuccessBg, bold: true }, "truecolor"),
 		);
 	});
 
 	it("rejects unknown tokens and tokens in the wrong slot", () => {
-		const theme = loadTheme("dark");
+		const theme = loadTheme();
 		expect(() => theme.style("x", { fg: "notAToken" as never })).toThrow("Unknown theme color: notAToken");
 		// @ts-expect-error background tokens are not foreground colors; use theme.colors.userMessageBg
 		expect(() => theme.style("x", { fg: "userMessageBg" })).toThrow("Unknown theme color: userMessageBg");
 	});
 
 	it("loads OKLCH theme values", () => {
-		const theme = loadTheme("dark", (json) => {
+		const theme = loadTheme((json) => {
 			json.colors.accent = "oklch(62% 0.1 200)";
 		});
 		expect(theme.colors.accent).toEqual({ kind: "oklch", l: 0.62, c: 0.1, h: 200 });
 	});
 
 	it("loads OKHSL theme values, including through variables", () => {
-		const theme = loadTheme("dark", (json) => {
+		const theme = loadTheme((json) => {
 			json.vars = { ...json.vars, brand: "okhsl(250 60% 55%)" };
 			json.colors.accent = "brand";
 			json.colors.error = "okhsl(20 90% 60%)";
@@ -65,20 +65,24 @@ describe("theme styles", () => {
 	});
 
 	it("detects the appearance unless it is declared", () => {
-		expect(loadTheme("dark").appearance).toBe("dark");
-		expect(loadTheme("light").appearance).toBe("light");
+		expect(loadTheme().appearance).toBe("dark");
 		// Without a declaration, the appearance is detected from the theme's own colors.
-		for (const base of ["dark", "light"] as const) {
-			expect(loadTheme(base, (json) => delete json.appearance).appearance).toBe(base);
-		}
+		expect(loadTheme((json) => delete json.appearance).appearance).toBe("dark");
+		const light = loadTheme((json) => {
+			delete json.appearance;
+			for (const key of Object.keys(json.colors)) {
+				if (key.endsWith("Bg")) json.colors[key] = "#ffffff";
+			}
+		});
+		expect(light.appearance).toBe("light");
 		expect(
-			loadTheme("dark", (json) => {
+			loadTheme((json) => {
 				json.appearance = "light";
 			}).appearance,
 		).toBe("light");
 
 		// Palette colors 0-15 follow the terminal palette, so such themes follow the terminal background.
-		const paletteOnly = loadTheme("dark", (json) => {
+		const paletteOnly = loadTheme((json) => {
 			delete json.appearance;
 			for (const key of Object.keys(json.colors)) json.colors[key] = key.endsWith("Bg") ? 0 : 7;
 		});
@@ -88,7 +92,7 @@ describe("theme styles", () => {
 	});
 
 	it("renders empty tokens as terminal defaults and reports concrete colors for them", () => {
-		const theme = loadTheme("dark", (json) => {
+		const theme = loadTheme((json) => {
 			json.colors.text = "";
 			json.colors.userMessageBg = "";
 		});
