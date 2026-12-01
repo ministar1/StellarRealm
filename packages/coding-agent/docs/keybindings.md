@@ -138,6 +138,8 @@ On native Windows, `app.suspend` has no default because Windows terminals do not
 | `app.session.tree` | None | Open session tree navigator (`/tree`) |
 | `app.session.fork` | None | Fork current session (`/fork`) |
 | `app.session.resume` | None | Open session resume picker (`/resume`) |
+| `app.session.focusSidebar` | `f6` | Switch focus between the fullscreen session sidebar and editor |
+| `app.session.toggleSidebar` | `alt+s` | Show or hide the fullscreen session sidebar |
 | `app.session.togglePath` | `ctrl+p` | Toggle path display |
 | `app.session.toggleSort` | `ctrl+s` | Toggle sort mode |
 | `app.session.toggleNamedFilter` | `ctrl+n` | Toggle named-only filter |

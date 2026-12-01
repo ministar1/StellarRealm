@@ -56,6 +56,8 @@ Prompt templates, skills, and extensions can add more commands to the same menu.
 
 Pi saves sessions automatically unless session persistence is disabled.
 
+In fullscreen mode, the left sidebar lists sessions in the current project by recent activity. Each row shows the session name or its first prompt. A dot marks the current session. Press `F6` to focus the list, use `↑` or `↓` to select a session, and press `Enter` to open it. Press `Esc` to return to your draft or `Alt+S` to hide or show the sidebar. Below 96 columns the chat uses the full width.
+
 - `/new` starts a new session.
 - `/resume` opens another saved session.
 - `/name` gives the current session a recognizable name.

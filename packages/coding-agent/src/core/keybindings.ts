@@ -81,6 +81,11 @@ const APP_KEYBINDINGS = {
 	"app.session.tree": { defaultKeys: [], description: "Open session tree" },
 	"app.session.fork": { defaultKeys: [], description: "Fork current session" },
 	"app.session.resume": { defaultKeys: [], description: "Resume a session" },
+	"app.session.toggleSidebar": { defaultKeys: "alt+s", description: "Show or hide the fullscreen session sidebar" },
+	"app.session.focusSidebar": {
+		defaultKeys: "f6",
+		description: "Switch focus between the session sidebar and editor",
+	},
 	"app.tree.foldOrUp": {
 		defaultKeys: process.platform === "darwin" ? ["alt+left", "ctrl+left"] : ["ctrl+left", "alt+left"],
 		description: "Fold tree branch or move up",
