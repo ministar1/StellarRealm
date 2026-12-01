@@ -73,7 +73,7 @@ export class SelectList implements Component {
 		// No cached state to invalidate currently
 	}
 
-	render(width: number): string[] {
+	render(width: number, showSelection = true): string[] {
 		const lines: string[] = [];
 
 		// If no items match filter, show message
@@ -92,7 +92,7 @@ export class SelectList implements Component {
 			const item = this.filteredItems[i];
 			if (!item) continue;
 
-			const isSelected = i === this.selectedIndex;
+			const isSelected = showSelection && i === this.selectedIndex;
 			const descriptionSingleLine = item.description ? normalizeToSingleLine(item.description) : undefined;
 			lines.push(this.renderItem(item, isSelected, width, descriptionSingleLine, primaryColumnWidth));
 		}
@@ -229,6 +229,7 @@ export class SelectList implements Component {
 
 	private getPrimaryColumnWidth(): number {
 		const { min, max } = this.getPrimaryColumnBounds();
+		if (min === max) return min;
 		const widestPrimary = this.filteredItems.reduce((widest, item) => {
 			return Math.max(widest, visibleWidth(this.getDisplayValue(item)) + PRIMARY_COLUMN_GAP);
 		}, 0);

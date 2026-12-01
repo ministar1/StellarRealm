@@ -39,7 +39,7 @@ function formatSessionDate(date: Date): string {
 }
 
 /** Comparison key for a session file path; follows symlinks and ignores case on Windows. */
-function getSessionPathKey(path: string): string {
+export function getSessionPathKey(path: string): string {
 	return getPathComparisonKey(canonicalizePath(path));
 }
 

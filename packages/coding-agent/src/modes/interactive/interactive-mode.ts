@@ -175,7 +175,8 @@ import {
 import { piLogoLines, piWordmark, supportsPiLogo } from "./components/pi-logo.ts";
 import { createLoginMenuSelector } from "./components/radius-login-selector.ts";
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.ts";
-import { SessionSelectorComponent } from "./components/session-selector.ts";
+import { getSessionPathKey, SessionSelectorComponent } from "./components/session-selector.ts";
+import { SessionSidebar } from "./components/session-sidebar.ts";
 import { SettingsSelectorComponent } from "./components/settings-selector.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
@@ -563,6 +564,12 @@ export class InteractiveMode {
 	private documentContainer: Container;
 	private transcriptScrollView: TuiLayouts.ScrollView | undefined;
 	private fullscreenLayoutRoot: Component | undefined;
+	private sessionSidebar?: SessionSidebar;
+	private readonly handleSessionSidebarShortcut = (data: string) => {
+		const focus = this.renderer.getFocusedComponent();
+		if (focus !== this.editor && focus !== this.sessionSidebar) return undefined;
+		return this.sessionSidebar?.handleShortcut(data) ? { consume: true } : undefined;
+	};
 	private pendingMessagesContainer: Container;
 	private statusContainer: Container;
 	private defaultEditor: CustomEditor;
@@ -1038,7 +1045,8 @@ export class InteractiveMode {
 		if (previousUi.hasOverlayEntries) return false;
 
 		const components = [...previousUi.children];
-		const focus = previousUi.getFocusedComponent();
+		const focus = this.sessionSidebar?.focused ? this.editor : previousUi.getFocusedComponent();
+		if (previousUi.mode === "fullscreen") this.sessionSidebar?.hide();
 		const terminal = previousUi.terminal;
 		const showHardwareCursor = previousUi.getShowHardwareCursor();
 		const clearOnShrink = previousUi.getClearOnShrink();
@@ -1073,6 +1081,7 @@ export class InteractiveMode {
 		nextUi.invalidate();
 		nextUi.setFocus(focus);
 		if (!startRenderer) return true;
+		if (mode === "fullscreen" && this.sessionSidebar) nextUi.addInputListener(this.handleSessionSidebarShortcut);
 		nextUi.start();
 		this.themeController.rebindTui();
 		this.rebindExtensionTerminalInputListeners();
@@ -1118,7 +1127,15 @@ export class InteractiveMode {
 			scrollbarThumbStyle: (text) => theme.fg("scrollbarThumb", text),
 		});
 		this.transcriptScrollView = viewport.transcript;
-		this.fullscreenLayoutRoot = viewport.root;
+		this.sessionSidebar = new SessionSidebar(this.sessionManager, {
+			ui: this.ui,
+			focusEditor: () => this.ui.setFocus(this.editor),
+			resume: (sessionPath) => this.handleResumeSession(sessionPath),
+		});
+		this.fullscreenLayoutRoot = new TuiLayouts.HStack([
+			this.sessionSidebar.layoutEntry(),
+			{ component: viewport.root, basis: 0, grow: 1 },
+		]);
 		this.mountInteractiveTui(this.renderer, [
 			this.documentContainer,
 			this.pendingMessagesContainer,
@@ -1238,6 +1255,7 @@ export class InteractiveMode {
 		// Enable the remaining input handlers only after managed-tool setup completes.
 		this.setupKeyHandlers();
 		this.setupEditorSubmitHandler();
+		if (this.renderer.mode === "fullscreen") this.renderer.addInputListener(this.handleSessionSidebarShortcut);
 		this.ui.requestRender();
 
 		// Initialize extensions first so resources are shown before messages
@@ -2295,6 +2313,7 @@ export class InteractiveMode {
 
 	private async rebindCurrentSession(options: { renderBeforeBind?: boolean } = {}): Promise<void> {
 		const session = this.session;
+		this.sessionSidebar?.setSession(session.sessionManager);
 
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
@@ -3704,6 +3723,7 @@ export class InteractiveMode {
 				break;
 
 			case "session_info_changed":
+				this.sessionSidebar?.updateCurrent();
 				this.updateTerminalTitle();
 				this.footer.invalidate();
 				this.ui.requestRender();
@@ -3775,6 +3795,9 @@ export class InteractiveMode {
 				break;
 
 			case "message_end":
+				if (event.message.role === "user" || event.message.role === "assistant") {
+					this.sessionSidebar?.updateCurrent(event.message);
+				}
 				if (event.message.role === "user") break;
 				if (this.streamingComponent && event.message.role === "assistant") {
 					this.streamingMessage = event.message;
@@ -6015,8 +6038,10 @@ export class InteractiveMode {
 					renameSession: async (sessionFilePath: string, nextName: string | undefined) => {
 						const next = (nextName ?? "").trim();
 						if (!next) return;
-						const mgr = SessionManager.open(sessionFilePath);
-						mgr.appendSessionInfo(next);
+						const current = this.sessionManager.getSessionFile();
+						if (current && getSessionPathKey(current) === getSessionPathKey(sessionFilePath))
+							this.session.setSessionName(next);
+						else SessionManager.open(sessionFilePath).appendSessionInfo(next);
 					},
 					showRenameHint: true,
 					keybindings: this.keybindings,
@@ -6024,7 +6049,7 @@ export class InteractiveMode {
 
 				this.sessionManager.getSessionFile(),
 			);
-			return { component: selector, focus: selector };
+			return { component: selector, focus: selector, dispose: () => this.sessionSidebar?.refresh() };
 		});
 	}
 
@@ -7142,6 +7167,12 @@ export class InteractiveMode {
 | \`${jumpForward}\` | Jump forward to character |
 | \`${jumpBackward}\` | Jump backward to character |
 | \`${pageUp}\` / \`${pageDown}\` | Scroll by page |
+${
+	this.renderer.mode === "fullscreen"
+		? `| \`${keyDisplayText("app.session.focusSidebar")}\` | Switch focus between sessions and editor |
+| \`${keyDisplayText("app.session.toggleSidebar")}\` | Show or hide the session sidebar |`
+		: ""
+}
 
 **Editing**
 | Key | Action |
@@ -7375,6 +7406,7 @@ export class InteractiveMode {
 
 	stop(fullscreenExitOutput = this.settingsManager.getFullscreenExitOutput()): void {
 		this.disposeActiveSelector();
+		this.sessionSidebar?.hide();
 		if (this.settingsManager.getShowTerminalProgress()) {
 			this.ui.terminal.setProgress(false);
 		}
