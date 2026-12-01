@@ -79,7 +79,7 @@ The `pi-package` keyword makes an npm package eligible for discovery in the [Pi 
 
 ## Show a changelog
 
-After a package update, Pi can show what changed. On the next fresh launch, Pi reads the package changelog and shows entries newer than the last seen version under "Extension Updates", the same way it shows its own changelog. The first time Pi sees a package, it records the version without showing anything.
+With `notices.updates` enabled (the default), Pi shows what changed after a package update. On the next fresh launch, Pi reads the package changelog and shows entries newer than the last seen version under "Extension Updates", the same way it shows its own changelog. The first time Pi sees a package, it records the version without showing anything.
 
 This applies to packages that load at least one extension. Packages that only provide skills, prompt templates, or themes do not show a changelog.
 

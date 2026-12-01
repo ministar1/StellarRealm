@@ -57,6 +57,7 @@ export const SETTINGS_DEFAULTS = {
 		cacheWarming: false,
 		compactionCosts: false,
 		reasoningDrops: false,
+		updates: true,
 	},
 	codemode: {
 		mode: "on",

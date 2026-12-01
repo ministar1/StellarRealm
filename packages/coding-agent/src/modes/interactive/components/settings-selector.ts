@@ -178,6 +178,11 @@ const NOTICE_TOGGLES: readonly ToggleSetting<keyof NoticeSettings>[] = [
 		label: "Reasoning drops",
 		description: "Show a notice when a provider drops reasoning items from a request",
 	},
+	{
+		key: "updates",
+		label: "Startup updates",
+		description: "Show changelogs and available updates for Pi and extension packages at startup",
+	},
 ];
 
 /**
@@ -636,7 +641,7 @@ export class SettingsSelectorComponent extends Container {
 			{
 				id: "notices",
 				label: "Notices",
-				description: "Notices about cache misses, cache warming, compaction costs and dropped reasoning",
+				description: "Choose which notices appear at startup and in the transcript",
 				currentValue: "configure",
 				submenu: (_currentValue, done) =>
 					new ToggleSettingsSubmenu(

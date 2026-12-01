@@ -181,12 +181,13 @@ describe("SettingsManager", () => {
 			expect(manager.getNotices()).toEqual({ ...SETTINGS_DEFAULTS.notices, cacheMisses: true });
 		});
 
-		it("migrates showCacheMissNotices to every notice and drops it on save", async () => {
+		it("migrates showCacheMissNotices to the model notices and drops it on save", async () => {
 			const settingsPath = join(agentDir, "settings.json");
 			writeFileSync(settingsPath, JSON.stringify({ showCacheMissNotices: false }));
 
 			const manager = SettingsManager.create(projectDir, agentDir);
 			expect(manager.getNotices()).toEqual({
+				...SETTINGS_DEFAULTS.notices,
 				cacheMisses: false,
 				cacheWarming: false,
 				compactionCosts: false,
@@ -227,6 +228,7 @@ describe("SettingsManager", () => {
 			const manager = SettingsManager.create(projectDir, agentDir);
 
 			expect(manager.getNotices()).toEqual({
+				...SETTINGS_DEFAULTS.notices,
 				cacheMisses: true,
 				cacheWarming: false,
 				compactionCosts: true,

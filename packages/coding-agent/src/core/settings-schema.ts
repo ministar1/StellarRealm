@@ -170,6 +170,12 @@ const NoticeSettingsSchema = Type.Object({
 			default: SETTINGS_DEFAULTS.notices.reasoningDrops,
 		}),
 	),
+	updates: Type.Optional(
+		Type.Boolean({
+			description: "Show changelogs and available update notices for Pi and extension packages at startup.",
+			default: SETTINGS_DEFAULTS.notices.updates,
+		}),
+	),
 });
 
 function codemodeMode(options?: TSchemaOptions) {

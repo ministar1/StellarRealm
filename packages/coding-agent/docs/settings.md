@@ -170,6 +170,7 @@ The built-in extensions are named `builtin:mcp`, `builtin:llama.cpp`, `builtin:c
 
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `collapseChangelog` | boolean | `false` | Show a condensed changelog after an update. Also condenses extension package changelogs to one line per package. |
+| `notices.updates` | boolean | `true` | Show changelogs and available updates for Pi and extension packages at startup. Use `/changelog` to read Pi's changelog at any time. |
+| `collapseChangelog` | boolean | `false` | When startup update notices are enabled, condense the changelog to one line for Pi and one per updated extension package. |
 | `enableAnalytics` | boolean | `false` | Opt in to analytics data sharing. Currently used only by the experimental first-run setup. |
 | `warnings.anthropicExtraUsage` | boolean | `true` | Warn when Anthropic subscription authentication may use paid extra usage. |

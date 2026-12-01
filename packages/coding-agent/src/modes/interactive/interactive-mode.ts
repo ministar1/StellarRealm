@@ -1091,9 +1091,10 @@ export class InteractiveMode {
 
 		this.registerSignalHandlers();
 
-		// Load changelogs (only show new entries, skip for resumed sessions)
-		this.changelogMarkdown = this.getChangelogForDisplay();
-		this.extensionChangelogUpdates = this.getExtensionChangelogUpdates();
+		if (this.settingsManager.getNotices().updates) {
+			this.changelogMarkdown = this.getChangelogForDisplay();
+			this.extensionChangelogUpdates = this.getExtensionChangelogUpdates();
+		}
 
 		// Fullscreen renders on the alternate screen, so text printed to stdout here would stay in the shell
 		// after exit. Fullscreen shows the notice in the header instead (#11508).
@@ -1298,27 +1299,25 @@ export class InteractiveMode {
 				.finally(() => clearTimeout(timeout));
 		}
 
-		// Start version check asynchronously
-		checkForNewPiVersion(this.version).then((newRelease) => {
-			if (newRelease) {
-				this.showNewVersionNotification(newRelease);
-			}
-		});
-
-		// Start package update check asynchronously
-		this.checkForPackageUpdates()
-			.then((updates) => {
-				if (updates.length > 0) {
-					this.showPackageUpdateNotification(updates);
-				}
-			})
-			.finally(() => {
-				// On Windows, npm can overwrite the shared console title while checking
-				// extension package versions. Restore Pi's title after the startup check.
-				if (process.platform === "win32" && this.isInitialized) {
-					this.updateTerminalTitle();
+		if (this.settingsManager.getNotices().updates) {
+			checkForNewPiVersion(this.version).then((newRelease) => {
+				if (newRelease) {
+					this.showNewVersionNotification(newRelease);
 				}
 			});
+			this.checkForPackageUpdates()
+				.then((updates) => {
+					if (updates.length > 0) {
+						this.showPackageUpdateNotification(updates);
+					}
+				})
+				.finally(() => {
+					// npm can overwrite the shared Windows console title during the package check.
+					if (process.platform === "win32" && this.isInitialized) {
+						this.updateTerminalTitle();
+					}
+				});
+		}
 
 		// Check tmux keyboard setup asynchronously
 		this.checkTmuxKeyboardSetup().then((warning) => {
@@ -5411,8 +5410,7 @@ export class InteractiveMode {
 					},
 					onNoticeChange: (key, shown) => {
 						this.settingsManager.setNotice(key, shown);
-						// Cache miss, cache warming and compaction notices are derived when the transcript renders.
-						this.rebuildChatFromMessages();
+						if (key !== "updates") this.rebuildChatFromMessages();
 					},
 					onCancel: () => {
 						done();

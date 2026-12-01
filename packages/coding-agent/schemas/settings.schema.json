@@ -635,6 +635,11 @@
           "type": "boolean",
           "description": "Show a notice when a provider drops reasoning items from a request.",
           "default": false
+        },
+        "updates": {
+          "type": "boolean",
+          "description": "Show changelogs and available update notices for Pi and extension packages at startup.",
+          "default": true
         }
       }
     },
