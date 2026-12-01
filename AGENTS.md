@@ -42,6 +42,7 @@
 
 - 用户要求提交时，核对 `git status` 和差异，按明确路径暂存，沿用仓库的提交格式。保护其他会话的改动，仅对已获授权的锁文件提交设置 `PI_ALLOW_LOCKFILE_CHANGE=1`。
 - 需要记录变更时，追加到对应包 `CHANGELOG.md` 的 `[Unreleased]` 小节，保留已发布版本的记录。
+- 分支命名使用`<type>/<简短描述>`的格式，比如`feat/user-login`、`feat/export-markdown`、`fix/login-redirect`、`fix/mobile-layout`、`refactor/api-client`、`docs/readme`类似的。
 
 ## 按需阅读
 
