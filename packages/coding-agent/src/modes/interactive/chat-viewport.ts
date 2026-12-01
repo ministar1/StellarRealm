@@ -1,11 +1,13 @@
 import { type Component, ScrollView, type ScrollViewScrollbar, VStack } from "@earendil-works/pi-tui";
 
 export interface ChatViewportOptions {
+	readonly statusBar: Component;
 	readonly document: Component;
 	readonly pendingMessages: Component;
 	readonly status: Component;
 	readonly editor: Component;
 	readonly footer: Component;
+	readonly showFooter?: () => boolean;
 	readonly widgetsAbove?: Component;
 	readonly widgetsBelow?: Component;
 	readonly scrollbar?: ScrollViewScrollbar;
@@ -18,7 +20,7 @@ export interface ChatViewport {
 	readonly transcript: ScrollView;
 }
 
-/** Shared fullscreen transcript and fixed input-dock layout. */
+/** Fixed status bar, scrollable transcript and input dock. */
 export function createChatViewport(options: ChatViewportOptions): ChatViewport {
 	const transcript = new ScrollView(options.document, {
 		follow: "end",
@@ -34,11 +36,12 @@ export function createChatViewport(options: ChatViewportOptions): ChatViewport {
 		...(options.widgetsAbove === undefined ? [] : [{ component: options.widgetsAbove, shrink: 1, minSize: 0 }]),
 		{ component: options.editor, shrink: 1, minSize: 3 },
 		...(options.widgetsBelow === undefined ? [] : [{ component: options.widgetsBelow, shrink: 1, minSize: 0 }]),
-		{ component: options.footer, shrink: 1, minSize: 0 },
+		{ component: options.footer, shrink: 1, minSize: 0, visible: options.showFooter },
 	]);
 	return {
 		transcript,
 		root: new VStack([
+			{ component: options.statusBar, shrink: 1, minSize: 1, maxSize: 6 },
 			{ component: transcript, basis: 0, grow: 1, shrink: 1, minSize: 1 },
 			{ component: dock, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
 		]),

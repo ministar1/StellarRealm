@@ -1,9 +1,12 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage } from "@earendil-works/pi-ai/compat";
 import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { AgentSession } from "../../../core/agent-session.ts";
 import { areExperimentalFeaturesEnabled } from "../../../core/experimental.ts";
 import type { ContextUsage } from "../../../core/extensions/types.ts";
 import type { ReadonlyFooterDataProvider } from "../../../core/footer-data-provider.ts";
+import { isUnknownModel } from "../../../core/model-resolver.ts";
 import { addUsageToTotals, createUsageTotals, type UsageTotals } from "../../../core/usage-totals.ts";
 import { theme } from "../theme/theme.ts";
 
@@ -52,7 +55,49 @@ interface SessionStats {
 	limitsModel: unknown;
 	usageTotals: UsageTotals;
 	latestCacheHitRate: number | undefined;
+	latestResponse: AssistantMessage | undefined;
+	toolCalls: number;
 	contextUsage: ContextUsage | undefined;
+}
+
+const thinkingLabels: Record<ThinkingLevel, string> = {
+	off: "关闭",
+	minimal: "极低",
+	low: "低",
+	medium: "中",
+	high: "高",
+	xhigh: "极高",
+	max: "最高",
+};
+
+/** Fill each row from its right edge, with the highest-priority field first. */
+function statusRows(width: number, fields: string[]): string[] {
+	const rows: string[] = [];
+	let row = "";
+	for (const field of fields) {
+		const part = truncateToWidth(field.replace(/[\r\n\t]/g, " "), width, "…");
+		if (row && visibleWidth(part) + 3 + visibleWidth(row) > width) {
+			rows.push(row);
+			row = "";
+		}
+		row = row ? `${part} · ${row}` : part;
+	}
+	if (row) rows.push(row);
+	return rows.map((line) => " ".repeat(width - visibleWidth(line)) + theme.fg("dim", line));
+}
+
+function formatResponseSpeed(message: AssistantMessage | undefined): string {
+	const first = message?.timeToFirstTokenMs;
+	const total = message?.durationMs;
+	const usage = message?.usage;
+	if (first == null || first < 0 || total == null || !usage || !Number.isFinite(usage.output) || usage.output < 0) {
+		return "—";
+	}
+	// Providers use an all-zero usage record when they did not report token counts.
+	if (usage.output === 0 && usage.totalTokens === 0) return "—";
+	const durationMs = total - first;
+	if (!Number.isFinite(durationMs) || durationMs <= 0) return "—";
+	return ((usage.output * 1000) / durationMs).toFixed(1);
 }
 
 /**
@@ -119,24 +164,33 @@ export class FooterComponent implements Component {
 
 		// Calculate cumulative usage from ALL session entries (not just post-compaction messages)
 		const usageTotals = createUsageTotals();
-		let latestCacheHitRate: number | undefined;
-
 		for (const entry of sessionManager.getEntries()) {
 			if (entry.type === "usage") {
 				addUsageToTotals(usageTotals, entry.usage);
-			} else if (entry.type === "message" && entry.message.role === "assistant") {
-				addUsageToTotals(usageTotals, entry.message.usage);
-
-				const latestPromptTokens =
-					entry.message.usage.input + entry.message.usage.cacheRead + entry.message.usage.cacheWrite;
-				latestCacheHitRate =
-					latestPromptTokens > 0 ? (entry.message.usage.cacheRead / latestPromptTokens) * 100 : undefined;
-			} else if (entry.type === "message" && entry.message.role === "toolResult" && entry.message.usage) {
+			} else if (
+				entry.type === "message" &&
+				(entry.message.role === "assistant" || entry.message.role === "toolResult") &&
+				entry.message.usage
+			) {
 				addUsageToTotals(usageTotals, entry.message.usage);
 			} else if ((entry.type === "branch_summary" || entry.type === "compaction") && entry.usage) {
 				addUsageToTotals(usageTotals, entry.usage);
 			}
 		}
+
+		// A conversation follows the active branch, including messages before compaction.
+		let latestResponse: AssistantMessage | undefined;
+		let toolCalls = 0;
+		for (const entry of sessionManager.getBranch()) {
+			if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+			latestResponse = entry.message;
+			for (const block of entry.message.content) {
+				if (block.type === "toolCall") toolCalls++;
+			}
+		}
+		const usage = latestResponse?.usage;
+		const promptTokens = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
+		const latestCacheHitRate = usage && promptTokens > 0 ? (usage.cacheRead / promptTokens) * 100 : undefined;
 
 		// Calculate context usage from session (handles compaction correctly).
 		// After compaction, tokens are unknown until the next LLM response.
@@ -149,9 +203,94 @@ export class FooterComponent implements Component {
 			limitsModel,
 			usageTotals,
 			latestCacheHitRate,
+			latestResponse,
+			toolCalls,
 			contextUsage,
 		};
 		return this.sessionStats;
+	}
+
+	private getCwd(): string {
+		return formatCwdForFooter(this.session.sessionManager.getCwd(), process.env.HOME || process.env.USERPROFILE);
+	}
+
+	private getCostText(cost: number, subscriptionSuffix: string): string | undefined {
+		const provider = this.session.state.model?.provider;
+		// Kimi Coding is subscription-backed despite using API-key authentication.
+		const subscription =
+			provider && (provider === "kimi-coding" || this.session.modelRuntime.isUsingSubscription(provider));
+		if (!cost && !subscription) return undefined;
+		return `$${cost.toFixed(3)}${subscription ? subscriptionSuffix : ""}`;
+	}
+
+	private getExtensionStatusLine(): string {
+		return Array.from(this.footerData.getExtensionStatuses())
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([, text]) => sanitizeStatusText(text))
+			.join(" ");
+	}
+
+	renderStatusBar(width: number): string[] {
+		if (width <= 0) return [];
+		const { latestResponse, toolCalls, contextUsage, usageTotals, latestCacheHitRate } = this.getSessionStats();
+		const rate = `${formatResponseSpeed(latestResponse)} tok/s`;
+		const speed = `输出速度 ${rate}`;
+		if (visibleWidth(speed) > width) {
+			const compactRate = visibleWidth(rate) <= width ? rate : width >= 5 ? "tok/s" : "—";
+			return statusRows(width, [compactRate]);
+		}
+
+		const first = latestResponse?.timeToFirstTokenMs;
+		let latency = "—";
+		if (first !== undefined && Number.isFinite(first) && first > 0) {
+			latency = first < 1000 ? `${first} 毫秒` : `${(first / 1000).toFixed(2)} 秒`;
+		}
+		const { model: selected, thinkingLevel } = this.session.state;
+		const model = isUnknownModel(selected) ? undefined : selected;
+		const thinking = model ? (thinkingLabels[model.reasoning ? thinkingLevel : "off"] ?? "—") : "—";
+		const percent = contextUsage?.percent;
+		const contextWindow = contextUsage?.contextWindow ?? model?.contextWindow;
+		const used = contextUsage?.tokens;
+		let context = used != null && Number.isFinite(used) ? formatTokens(used) : "—";
+		if (contextWindow) context += `/${formatTokens(contextWindow)}`;
+		if (percent != null && Number.isFinite(percent)) context += `（${percent.toFixed(1)}%）`;
+		if (percent != null && percent > 70) context = theme.fg(percent > 90 ? "error" : "warning", context);
+
+		const fields = [
+			theme.fg("accent", speed),
+			`首字时间 ${latency}`,
+			`工具调用 ${toolCalls} 次`,
+			`上下文占用 ${context}`,
+			`思考强度 ${thinking}`,
+			`模型 ${model?.id ?? "—"}`,
+		];
+		const details: string[] = [];
+		if (model && this.footerData.getAvailableProviderCount() > 1) details.push(`提供方 ${model.provider}`);
+		const routed = this.session.routedModel;
+		if (routed) {
+			details.push(`实际模型 ${routed.model.id}`);
+			if (routed.thinkingLevel) details.push(`实际思考强度 ${thinkingLabels[routed.thinkingLevel]}`);
+		}
+		if (usageTotals.input) details.push(`输入 ${formatTokens(usageTotals.input)}`);
+		if (usageTotals.output) details.push(`输出 ${formatTokens(usageTotals.output)}`);
+		if (usageTotals.cacheRead) details.push(`缓存读取 ${formatTokens(usageTotals.cacheRead)}`);
+		if (usageTotals.cacheWrite) details.push(`缓存写入 ${formatTokens(usageTotals.cacheWrite)}`);
+		if ((usageTotals.cacheRead || usageTotals.cacheWrite) && latestCacheHitRate !== undefined) {
+			details.push(`缓存命中 ${latestCacheHitRate.toFixed(1)}%`);
+		}
+		const cost = this.getCostText(usageTotals.cost, "（订阅）");
+		if (cost) details.push(`费用 ${cost}`);
+		if (this.autoCompactEnabled) details.push("自动压缩");
+		if (areExperimentalFeaturesEnabled()) details.push("实验功能");
+		const location = [`目录 ${this.getCwd()}`];
+		const branch = this.footerData.getGitBranch();
+		if (branch) location.push(`分支 ${branch}`);
+		const name = this.session.sessionManager.getSessionName();
+		if (name) location.push(`会话 ${name}`);
+		fields.push(...details.reverse(), ...location.reverse());
+		const extensions = this.getExtensionStatusLine();
+		if (extensions) fields.push(`扩展 ${extensions}`);
+		return statusRows(width, fields);
 	}
 
 	render(width: number): string[] {
@@ -162,7 +301,7 @@ export class FooterComponent implements Component {
 		const contextPercent = contextUsage?.percent !== null ? contextPercentValue.toFixed(1) : "?";
 
 		// Replace home directory with ~
-		let pwd = formatCwdForFooter(this.session.sessionManager.getCwd(), process.env.HOME || process.env.USERPROFILE);
+		let pwd = this.getCwd();
 
 		// Add git branch if available
 		const branch = this.footerData.getGitBranch();
@@ -186,14 +325,8 @@ export class FooterComponent implements Component {
 			statsParts.push(`CH${latestCacheHitRate.toFixed(1)}%`);
 		}
 
-		// Kimi Coding is subscription-backed despite using API-key authentication.
-		const usingSubscription = state.model
-			? state.model.provider === "kimi-coding" || this.session.modelRuntime.isUsingSubscription(state.model.provider)
-			: false;
-		if (usageTotals.cost || usingSubscription) {
-			const costStr = `$${usageTotals.cost.toFixed(3)}${usingSubscription ? " (sub)" : ""}`;
-			statsParts.push(costStr);
-		}
+		const cost = this.getCostText(usageTotals.cost, " (sub)");
+		if (cost) statsParts.push(cost);
 
 		// Colorize context percentage based on usage
 		let contextPercentStr: string;
@@ -287,12 +420,8 @@ export class FooterComponent implements Component {
 		const lines = [pwdLine, dimStatsLeft + dimRemainder];
 
 		// Add extension statuses on a single line, sorted by key alphabetically
-		const extensionStatuses = this.footerData.getExtensionStatuses();
-		if (extensionStatuses.size > 0) {
-			const sortedStatuses = Array.from(extensionStatuses.entries())
-				.sort(([a], [b]) => a.localeCompare(b))
-				.map(([, text]) => sanitizeStatusText(text));
-			const statusLine = sortedStatuses.join(" ");
+		const statusLine = this.getExtensionStatusLine();
+		if (statusLine) {
 			// Truncate to terminal width with dim ellipsis for consistency with footer style
 			lines.push(truncateToWidth(statusLine, width, theme.fg("dim", "...")));
 		}

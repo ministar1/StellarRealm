@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AgentSession } from "../src/core/agent-session.ts";
@@ -35,6 +36,7 @@ function createSession(options: {
 			type: "message",
 			message: {
 				role: "assistant",
+				content: [],
 				usage,
 			},
 		});
@@ -76,6 +78,7 @@ function createSession(options: {
 		},
 		sessionManager: {
 			getEntries: () => entries,
+			getBranch: () => entries,
 			getEntryCount: () => entries.length,
 			getSessionId: () => "test-session",
 			getLeafId: () => null,
@@ -113,7 +116,7 @@ describe("formatCwdForFooter", () => {
 
 	it("abbreviates the home directory and descendants", () => {
 		expect(formatCwdForFooter("/home/user", "/home/user")).toBe("~");
-		expect(formatCwdForFooter("/home/user/project", "/home/user")).toBe("~/project");
+		expect(formatCwdForFooter("/home/user/project", "/home/user")).toBe(join("~", "project"));
 	});
 });
 
@@ -216,7 +219,9 @@ describe("FooterComponent width handling", () => {
 		const footer = new FooterComponent(session, createFooterData(1));
 		expect(stripAnsi(footer.render(120)[1])).toContain("$0.500");
 
-		session.sessionManager.getEntries().push({ type: "message", message: { role: "assistant", usage } } as never);
+		session.sessionManager
+			.getEntries()
+			.push({ type: "message", message: { role: "assistant", content: [], usage } } as never);
 		expect(stripAnsi(footer.render(120)[1])).toContain("$1.000");
 	});
 

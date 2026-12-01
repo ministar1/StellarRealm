@@ -15,7 +15,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("agent_end", (event, ctx) => {
-		if (!ctx.hasUI) return;
+		if (!ctx.hasUI || ctx.ui.getTuiMode?.() === "fullscreen") return;
 		if (agentStartMs === null) return;
 
 		const elapsedMs = Date.now() - agentStartMs;

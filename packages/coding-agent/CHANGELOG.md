@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Fullscreen mode groups model, thinking level, context, tool calls, response timing and footer details in a fixed Chinese status bar at the top right. Output speed excludes time spent waiting for the first token.
 - CLI self-update is disabled in this fork. Extension and model catalog updates remain available.
 - New sessions enable `grep`, `find`, and `codemode` alongside the existing default tools.
 

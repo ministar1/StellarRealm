@@ -4436,6 +4436,7 @@ export class AgentSession {
 							message.role === "assistant" &&
 							message.stopReason !== "aborted" &&
 							message.stopReason !== "error" &&
+							message.usage &&
 							calculateContextTokens(message.usage) > 0,
 					)
 						? [entry.sourceEntry.id]

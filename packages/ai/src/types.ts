@@ -637,6 +637,8 @@ export interface AssistantMessage {
 	 * for deferred results fetched later.
 	 */
 	durationMs?: number;
+	/** Milliseconds from the request start to its first streamed output, when observed. */
+	timeToFirstTokenMs?: number;
 }
 
 /** A tool call that another tool made while it ran, for example from a codemode script. */
