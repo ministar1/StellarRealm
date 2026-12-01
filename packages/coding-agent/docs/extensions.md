@@ -2998,13 +2998,13 @@ ctx.ui.setEditorComponent((tui, theme, keybindings) =>
 ctx.ui.setEditorComponent(undefined);  // Restore default editor
 
 // Theme management (see themes.md for creating themes)
-const themes = ctx.ui.getAllThemes();  // [{ name: "dark", path: "/..." | undefined }, ...]
-const lightTheme = ctx.ui.getTheme("light");  // Load without switching
-const result = ctx.ui.setTheme("light");  // Switch by name
+const themes = ctx.ui.getAllThemes();  // [{ name: "system", path: undefined }, ...]
+const inkstone = ctx.ui.getTheme("inkstone");  // Load without switching
+const result = ctx.ui.setTheme("inkstone");  // Switch by name
 if (!result.success) {
   ctx.ui.notify(`Failed: ${result.error}`, "error");
 }
-ctx.ui.setTheme(lightTheme!);  // Or switch by Theme object
+ctx.ui.setTheme(inkstone!);  // Or switch by Theme object
 ctx.ui.theme.fg("accent", "styled text");  // Access current theme
 ```
 

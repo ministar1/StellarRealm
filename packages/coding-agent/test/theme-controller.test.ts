@@ -53,20 +53,20 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 afterEach(() => {
 	setTerminalColors({});
 	setTerminalColorScheme(undefined);
-	initTheme("dark");
+	initTheme();
 	vi.unstubAllEnvs();
 });
 
 describe("InteractiveThemeController", () => {
 	it("uses the initial theme without persisting it", async () => {
 		const { ui, queryTerminalColors } = createUi();
-		const manager = SettingsManager.inMemory({ theme: "dark" });
+		const manager = SettingsManager.inMemory({ theme: "system" });
 		const setTheme = vi.spyOn(manager, "setTheme");
 		const flushSettings = vi.spyOn(manager, "flush");
-		const controller = createController(ui, () => manager, "light");
+		const controller = createController(ui, () => manager, "inkstone");
 
-		expect(theme.name).toBe("light");
-		expect(controller.getThemeSelection()).toBe("light");
+		expect(theme.name).toBe("inkstone");
+		expect(controller.getThemeSelection()).toBe("inkstone");
 		controller.applyFromSettings();
 		await flush();
 
@@ -114,17 +114,17 @@ describe("InteractiveThemeController", () => {
 	it("re-queries the colors on appearance changes and lets them decide", async () => {
 		const { ui, queryTerminalColors, setTerminalColorSchemeNotifications, emitTerminalColorScheme } = createUi();
 		queryTerminalColors.mockResolvedValue(LIGHT);
-		const controller = createController(ui, () => SettingsManager.inMemory(), "light/dark");
+		const controller = createController(ui, () => SettingsManager.inMemory(), "system/inkstone");
 		controller.applyFromSettings();
 		expect(setTerminalColorSchemeNotifications).toHaveBeenCalledWith(true);
 		await flush();
-		expect(theme.name).toBe("light");
+		expect(theme.name).toBe("system");
 
 		queryTerminalColors.mockResolvedValue(DARK);
 		// The report says light, but the terminal renders dark.
 		emitTerminalColorScheme("light");
 		await flush();
-		expect(theme.name).toBe("dark");
+		expect(theme.name).toBe("inkstone");
 	});
 
 	it("uses the reported scheme for the system theme when the terminal reports no colors", async () => {
@@ -142,7 +142,7 @@ describe("InteractiveThemeController", () => {
 
 	it("re-renders only when the reported colors change", async () => {
 		const { ui, queryTerminalColors } = createUi();
-		const controller = createController(ui, () => SettingsManager.inMemory({ theme: "dark" }));
+		const controller = createController(ui, () => SettingsManager.inMemory({ theme: "inkstone" }));
 		const query = async (colors: TerminalColors) => {
 			queryTerminalColors.mockResolvedValue(colors);
 			controller.applyFromSettings();
@@ -158,7 +158,7 @@ describe("InteractiveThemeController", () => {
 
 	it("disables terminal appearance updates when disposed", async () => {
 		const { ui, setTerminalColorSchemeNotifications, unsubscribeTerminalColorScheme } = createUi();
-		const controller = createController(ui, () => SettingsManager.inMemory({ theme: "light/dark" }));
+		const controller = createController(ui, () => SettingsManager.inMemory({ theme: "system/inkstone" }));
 		controller.applyFromSettings();
 		await flush();
 
@@ -170,36 +170,36 @@ describe("InteractiveThemeController", () => {
 
 	it("lets an explicit selection replace the initial theme", async () => {
 		const { ui } = createUi();
-		const firstManager = SettingsManager.inMemory({ theme: "dark" });
-		const secondManager = SettingsManager.inMemory({ theme: "light" });
+		const firstManager = SettingsManager.inMemory({ theme: "inkstone" });
+		const secondManager = SettingsManager.inMemory({ theme: "system" });
 		let manager = firstManager;
-		const controller = createController(ui, () => manager, "light");
+		const controller = createController(ui, () => manager, "system");
 		controller.applyFromSettings();
 
-		expect(controller.setThemeName("dark")).toEqual({ success: true });
+		expect(controller.setThemeName("inkstone")).toEqual({ success: true });
 		manager = secondManager;
 		controller.applyFromSettings();
 		await flush();
 
-		expect(controller.getThemeSelection()).toBe("dark");
-		expect(theme.name).toBe("dark");
+		expect(controller.getThemeSelection()).toBe("inkstone");
+		expect(theme.name).toBe("inkstone");
 	});
 
 	it("reloads theme settings when no initial theme was supplied", async () => {
 		const { ui } = createUi();
-		const firstManager = SettingsManager.inMemory({ theme: "dark" });
-		const secondManager = SettingsManager.inMemory({ theme: "light" });
+		const firstManager = SettingsManager.inMemory({ theme: "inkstone" });
+		const secondManager = SettingsManager.inMemory({ theme: "system" });
 		let manager = firstManager;
 		const controller = createController(ui, () => manager);
 		controller.applyFromSettings();
 
-		firstManager.applyOverrides({ theme: "light" });
+		firstManager.applyOverrides({ theme: "system" });
 		controller.applyFromSettings();
-		expect(theme.name).toBe("light");
+		expect(theme.name).toBe("system");
 
-		secondManager.applyOverrides({ theme: "dark" });
+		secondManager.applyOverrides({ theme: "inkstone" });
 		manager = secondManager;
 		controller.applyFromSettings();
-		expect(theme.name).toBe("dark");
+		expect(theme.name).toBe("inkstone");
 	});
 });

@@ -239,14 +239,14 @@ if (cmd === "contrast") {
 	cmdContrast(parseFloat(arg) || 4.5);
 } else if (cmd === "test") {
 	cmdTest(arg);
-} else if (cmd === "light" || cmd === "dark") {
+} else if (cmd === "inkstone" || cmd === "system") {
 	cmdTheme(cmd);
 } else {
 	console.log("Usage (from packages/coding-agent):");
 	console.log("  node --import ./src/experimental/source-resolver.ts test/test-theme-colors.ts <command>");
 	console.log("");
 	console.log("Commands:");
-	console.log("  light|dark     Test built-in theme");
+	console.log("  system|inkstone Test built-in theme");
 	console.log("  contrast 4.5   Compute colors at ratio");
 	console.log("  test file.json Test any JSON file");
 }

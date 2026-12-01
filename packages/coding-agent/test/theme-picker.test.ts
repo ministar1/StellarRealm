@@ -33,7 +33,7 @@ describe("theme picker", () => {
 
 	it("uses custom theme content names instead of file names", () => {
 		const darkTheme = JSON.parse(
-			readFileSync(new URL("../src/modes/interactive/theme/dark.json", import.meta.url), "utf-8"),
+			readFileSync(new URL("../src/modes/interactive/theme/inkstone.json", import.meta.url), "utf-8"),
 		) as ThemeFile;
 		const customTheme: ThemeFile = {
 			...darkTheme,
@@ -43,8 +43,7 @@ describe("theme picker", () => {
 		const themePath = join(process.env.PI_CODING_AGENT_DIR!, "themes", "foo.json");
 		writeFileSync(themePath, JSON.stringify(customTheme, null, 2));
 
-		expect(getAvailableThemes()).toContain("bar");
-		expect(getAvailableThemes()).not.toContain("foo");
+		expect(getAvailableThemes()).toEqual(["system", "bar", "inkstone"]);
 		expect(getAvailableThemesWithPaths()).toContainEqual({ name: "bar", path: themePath });
 		expect(getAvailableThemesWithPaths().some((theme) => theme.name === "foo")).toBe(false);
 	});

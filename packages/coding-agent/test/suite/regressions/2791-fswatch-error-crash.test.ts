@@ -27,8 +27,8 @@ describe("issue #2791 fs.watch error event crashes process", () => {
 		const themesDir = join(agentDir, "themes");
 		mkdirSync(themesDir, { recursive: true });
 
-		// Copy dark.json as "custom-test" theme
-		const darkThemePath = join(__dirname, "../../../src/modes/interactive/theme/dark.json");
+		// Copy inkstone.json as "custom-test" theme
+		const darkThemePath = join(__dirname, "../../../src/modes/interactive/theme/inkstone.json");
 		const darkTheme = JSON.parse(readFileSync(darkThemePath, "utf-8"));
 		darkTheme.name = "custom-test";
 		writeFileSync(join(themesDir, "custom-test.json"), JSON.stringify(darkTheme, null, 2));
@@ -39,8 +39,8 @@ describe("issue #2791 fs.watch error event crashes process", () => {
 	});
 
 	it("process should survive an error event on the theme FSWatcher", () => {
-		const themeModulePath = join(__dirname, "../../../src/modes/interactive/theme/theme.ts").replace(/\\/g, "/");
-		const agentDir = join(tempRoot, "agent").replace(/\\/g, "/");
+		const themeModuleUrl = new URL("../../../src/modes/interactive/theme/theme.ts", import.meta.url).href;
+		const agentDir = join(tempRoot, "agent");
 
 		// Script that sets up the watcher and emits a synthetic error on it.
 		// If no .on('error') handler is attached, EventEmitter.emit('error')
@@ -49,9 +49,7 @@ describe("issue #2791 fs.watch error event crashes process", () => {
 		writeFileSync(
 			scriptPath,
 			`
-import { setTheme, stopThemeWatcher } from "${themeModulePath}";
-
-process.env.PI_CODING_AGENT_DIR = "${agentDir}";
+import { setTheme, stopThemeWatcher } from ${JSON.stringify(themeModuleUrl)};
 
 setTheme("custom-test", true);
 

@@ -14,7 +14,7 @@ import { createHarness, type Harness } from "./suite/harness.ts";
 describe("SettingsSelectorComponent", () => {
 	let harness: Harness | undefined;
 	beforeAll(() => {
-		initTheme("dark");
+		initTheme("inkstone");
 		setKeybindings(new KeybindingsManager());
 	});
 
@@ -116,9 +116,9 @@ describe("SettingsSelectorComponent", () => {
 			defaultModel: "not set",
 			availableDefaultModels: [],
 			modelThinkingLevels: {},
-			currentTheme: "dark",
+			currentTheme: "inkstone",
 			terminalTheme: "dark",
-			availableThemes: ["system", "dark", "light"],
+			availableThemes: ["system", "inkstone", "other"],
 			warnings: {},
 		} as unknown as SettingsConfig;
 		const callbacks = { onThemePreview: vi.fn(), onCancel: () => {} } as unknown as SettingsCallbacks;
@@ -130,12 +130,12 @@ describe("SettingsSelectorComponent", () => {
 		expect(output).toMatch(
 			/ {4}system +Theme created from your terminal's colors\n {4}automatic +Use separate themes/,
 		);
-		expect(output).toContain("→ ✓ dark");
+		expect(output).toContain("→ ✓ inkstone");
 
 		list.handleInput("\x1b[B");
 		output = stripAnsi(list.render(120).join("\n"));
-		expect(output).toContain("  ✓ dark");
-		expect(output).toContain("→   light");
+		expect(output).toContain("  ✓ inkstone");
+		expect(output).toContain("→   other");
 	});
 
 	it("keeps a configured automatic theme marked while browsing", () => {
@@ -143,9 +143,9 @@ describe("SettingsSelectorComponent", () => {
 			defaultModel: "not set",
 			availableDefaultModels: [],
 			modelThinkingLevels: {},
-			currentTheme: "light/dark",
+			currentTheme: "system/inkstone",
 			terminalTheme: "dark",
-			availableThemes: ["dark", "light", "other"],
+			availableThemes: ["system", "inkstone"],
 			warnings: {},
 		} as unknown as SettingsConfig;
 		const callbacks = { onThemePreview: vi.fn(), onCancel: () => {} } as unknown as SettingsCallbacks;
@@ -155,12 +155,12 @@ describe("SettingsSelectorComponent", () => {
 		list.handleInput("\r");
 		list.handleInput("\r");
 		let output = stripAnsi(list.render(120).join("\n"));
-		expect(output).toContain("→ ✓ light");
+		expect(output).toContain("→ ✓ system");
 
 		list.handleInput("\x1b[B");
 		output = stripAnsi(list.render(120).join("\n"));
-		expect(output).toContain("  ✓ light");
-		expect(output).toContain("→   other");
+		expect(output).toContain("  ✓ system");
+		expect(output).toContain("→   inkstone");
 	});
 
 	it("keeps the configured per-model thinking level marked while browsing", async () => {

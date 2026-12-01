@@ -26,11 +26,11 @@ export default function (pi: ExtensionAPI) {
 	let intervalId: ReturnType<typeof setInterval> | null = null;
 
 	pi.on("session_start", async (_event, ctx) => {
-		let currentTheme = (await isDarkMode()) ? "dark" : "light";
+		let currentTheme = (await isDarkMode()) ? "inkstone" : "system";
 		ctx.ui.setTheme(currentTheme);
 
 		intervalId = setInterval(async () => {
-			const newTheme = (await isDarkMode()) ? "dark" : "light";
+			const newTheme = (await isDarkMode()) ? "inkstone" : "system";
 			if (newTheme !== currentTheme) {
 				currentTheme = newTheme;
 				ctx.ui.setTheme(currentTheme);

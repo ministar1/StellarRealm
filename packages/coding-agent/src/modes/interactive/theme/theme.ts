@@ -376,19 +376,11 @@ export class Theme {
 // Theme Loading
 // ============================================================================
 
-let BUILTIN_THEMES: Record<string, ThemeJson> | undefined;
+const INKSTONE_THEME_NAME = "inkstone";
+let inkstoneJson: ThemeJson | undefined;
 
-function getBuiltinThemes(): Record<string, ThemeJson> {
-	if (!BUILTIN_THEMES) {
-		const themesDir = getThemesDir();
-		const darkPath = path.join(themesDir, "dark.json");
-		const lightPath = path.join(themesDir, "light.json");
-		BUILTIN_THEMES = {
-			dark: JSON.parse(stripBom(fs.readFileSync(darkPath, "utf-8"))) as ThemeJson,
-			light: JSON.parse(stripBom(fs.readFileSync(lightPath, "utf-8"))) as ThemeJson,
-		};
-	}
-	return BUILTIN_THEMES;
+function getInkstoneThemePath(): string {
+	return path.join(getThemesDir(), `${INKSTONE_THEME_NAME}.json`);
 }
 
 export function getAvailableThemes(): string[] {
@@ -401,7 +393,6 @@ export interface ThemeInfo {
 }
 
 export function getAvailableThemesWithPaths(): ThemeInfo[] {
-	const themesDir = getThemesDir();
 	const result: ThemeInfo[] = [];
 	const seen = new Set<string>();
 	const addTheme = (themeInfo: ThemeInfo) => {
@@ -414,9 +405,7 @@ export function getAvailableThemesWithPaths(): ThemeInfo[] {
 
 	// Built-in themes. The system theme is generated, so it has no file.
 	addTheme({ name: SYSTEM_THEME_NAME, path: undefined });
-	for (const name of Object.keys(getBuiltinThemes())) {
-		addTheme({ name, path: path.join(themesDir, `${name}.json`) });
-	}
+	addTheme({ name: INKSTONE_THEME_NAME, path: getInkstoneThemePath() });
 
 	// Custom themes
 	for (const themeInfo of getCustomThemeInfos()) {
@@ -485,9 +474,9 @@ function parseThemeJsonContent(label: string, content: string): ThemeJson {
 }
 
 function loadThemeJson(name: string): ThemeJson {
-	const builtinThemes = getBuiltinThemes();
-	if (name in builtinThemes) {
-		return builtinThemes[name];
+	if (name === INKSTONE_THEME_NAME) {
+		inkstoneJson ??= JSON.parse(stripBom(fs.readFileSync(getInkstoneThemePath(), "utf-8"))) as ThemeJson;
+		return inkstoneJson;
 	}
 	const registeredTheme = registeredThemes.get(name);
 	if (registeredTheme?.sourcePath) {
@@ -592,17 +581,27 @@ export function parseAutoThemeSetting(
 	return { lightTheme, darkTheme };
 }
 
+/** Honor old preferences while allowing users and packages to supply themes with the retired names. */
+function resolveSavedThemeName(name: string): string {
+	if (name !== "dark" && name !== "light") return name;
+	if (getThemeByName(name)?.name === name) return name;
+	return name === "dark" ? INKSTONE_THEME_NAME : SYSTEM_THEME_NAME;
+}
+
+/** With a terminal appearance, select one theme. Without it, keep the pair for the settings picker. */
 export function resolveThemeSetting(
 	themeSetting: string | undefined,
-	terminalTheme: TerminalTheme,
+	terminalTheme?: TerminalTheme,
 ): string | undefined {
 	const autoTheme = parseAutoThemeSetting(themeSetting);
 	if (autoTheme) {
-		return terminalTheme === "light" ? autoTheme.lightTheme : autoTheme.darkTheme;
+		if (terminalTheme) {
+			return resolveSavedThemeName(terminalTheme === "light" ? autoTheme.lightTheme : autoTheme.darkTheme);
+		}
+		return `${resolveSavedThemeName(autoTheme.lightTheme)}/${resolveSavedThemeName(autoTheme.darkTheme)}`;
 	}
-	if (themeSetting?.includes("/")) return undefined;
-	if (typeof themeSetting === "string") return themeSetting;
-	return undefined;
+	if (themeSetting === undefined || themeSetting.includes("/")) return undefined;
+	return resolveSavedThemeName(themeSetting);
 }
 
 /**
@@ -685,7 +684,7 @@ export function setRegisteredThemes(themes: Theme[]): void {
 }
 
 export function initTheme(themeName?: string, enableWatcher: boolean = false): void {
-	const name = themeName ?? SYSTEM_THEME_NAME;
+	const name = resolveSavedThemeName(themeName ?? SYSTEM_THEME_NAME);
 	currentThemeName = name;
 	try {
 		setGlobalTheme(loadTheme(name));
@@ -740,12 +739,7 @@ function startThemeWatcher(): void {
 	stopThemeWatcher();
 
 	// Only watch if it's a custom theme (not built-in)
-	if (
-		!currentThemeName ||
-		currentThemeName === "dark" ||
-		currentThemeName === "light" ||
-		currentThemeName === SYSTEM_THEME_NAME
-	) {
+	if (!currentThemeName || currentThemeName === SYSTEM_THEME_NAME || currentThemeName === INKSTONE_THEME_NAME) {
 		return;
 	}
 

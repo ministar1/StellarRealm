@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Replaced the bundled `dark` and `light` themes with [Inkstone](docs/themes.md#inkstone), a dark palette with warm text and teal accents. Existing theme preferences use `inkstone` for `dark` and the default `system` for `light`, unless a custom theme supplies that name.
 - CLI self-update is disabled in this fork. Extension and model catalog updates remain available.
 - New sessions enable `grep`, `find`, and `codemode` alongside the existing default tools.
 
