@@ -18,9 +18,11 @@ type Target =
 	| { tool: "preview_pdf"; args: { path: string; page: number }; watch: string[] };
 interface TrackedTarget {
 	target: Target;
-	handled: string;
+	reviewedVersion: string;
+	pendingWebHash?: string;
 	earlyAttempt: boolean;
-	finalAttempts: number;
+	settlement?: { version: string; attempts: number; limitReported?: boolean };
+	disabled?: boolean;
 }
 
 interface ManualCapture {
@@ -137,20 +139,27 @@ interface Task {
 	manual: Map<string, ManualCapture[]>;
 }
 
+function recordDelivery(item: TrackedTarget, version: string, pendingWebHash?: string) {
+	item.reviewedVersion = version;
+	item.pendingWebHash = pendingWebHash;
+}
+
 function creditDeliveredImages(task: Task, results: ToolResultMessage[]) {
 	for (const result of results) {
 		if (!task.manual.size) return;
+		if (result.isError) continue;
 		const images = new Set(result.content.filter((c) => c.type === "image").map(hashImage));
 		const calls = [
-			{ id: result.toolCallId, failed: result.isError },
-			...(result.nestedCalls?.calls ?? []).map((call) => ({ id: call.id, failed: call.status === "error" })),
+			result.toolCallId,
+			...(result.nestedCalls?.calls ?? []).filter((call) => call.status === "ok").map((call) => call.id),
 		];
-		for (const { id, failed } of calls) {
+		for (const id of calls) {
 			for (const capture of task.manual.get(id) ?? []) {
-				// A rejected explicit call should not immediately prompt for the same permission again.
-				if (failed || (!result.isError && capture.imageHash && images.has(capture.imageHash))) {
-					capture.item.handled = capture.version;
-				}
+				if (!capture.imageHash || !images.has(capture.imageHash)) continue;
+				const { item, version } = capture;
+				if (item.reviewedVersion === version && !item.pendingWebHash) continue;
+				recordDelivery(item, version, item.target.tool === "screenshot_web" ? capture.imageHash : undefined);
+				item.settlement = undefined;
 			}
 		}
 	}
@@ -179,9 +188,8 @@ export function registerAutoPreview(pi: ExtensionAPI): void {
 			const items = await Promise.all(
 				targets.map(async (target) => ({
 					target,
-					handled: await revision(root, target),
+					reviewedVersion: await revision(root, target),
 					earlyAttempt: false,
-					finalAttempts: 0,
 				})),
 			);
 			if (items.length) task = { root, items, cancel: new AbortController(), manual: new Map() };
@@ -223,6 +231,12 @@ export function registerAutoPreview(pi: ExtensionAPI): void {
 			}
 		}
 	});
+	pi.on("tool_execution_end", (event) => {
+		// Calls rejected before execute() have no duration, including nested and boundary calls.
+		// Leave a renderer failure eligible for retry, but respect a denial for this task.
+		if (!event.isError || event.durationMs !== undefined) return;
+		for (const { item } of task?.manual.get(event.toolCallId) ?? []) item.disabled = true;
+	});
 
 	async function review(event: TurnEndEvent | AgentBeforeSettleEvent, ctx: ExtensionBoundaryContext) {
 		const active = task;
@@ -237,21 +251,34 @@ export function registerAutoPreview(pi: ExtensionAPI): void {
 		for (const item of active.items) {
 			if (stop.aborted) return;
 			const target = item.target;
-			if (
-				!ctx.tools.some((tool) => tool.name === target.tool) ||
-				(early ? item.earlyAttempt : item.finalAttempts >= 2)
-			)
-				continue;
+			if (item.disabled || !ctx.tools.some((tool) => tool.name === target.tool)) continue;
+			if (early && item.earlyAttempt && !item.settlement) continue;
 			const label =
 				target.tool === "screenshot_web" ? target.args.url : `${target.args.path} 第 ${target.args.page} 页`;
 			let stamp: string | undefined;
 			try {
 				stamp = await revision(active.root, target);
-				if (stamp === item.handled) continue;
-				item.handled = stamp;
+				if (early) {
+					// A tool batch that changed the target starts a new settlement budget.
+					if (item.settlement?.version !== stamp) item.settlement = undefined;
+					if (item.earlyAttempt) continue;
+				}
+				const hashToConfirm = !early && stamp === item.reviewedVersion ? item.pendingWebHash : undefined;
+				if (stamp === item.reviewedVersion && !hashToConfirm) continue;
 				if (target.tool === "preview_pdf" && stamp === "missing") continue;
-				if (early) item.earlyAttempt = true;
-				else item.finalAttempts++;
+				if (early) {
+					item.earlyAttempt = true;
+				} else {
+					// Bound continuations even when a background build rewrites the file on every capture.
+					// Allow one extra pass to confirm an image the model already received.
+					const settlement = item.settlement;
+					if (settlement && settlement.attempts >= (hashToConfirm ? 3 : 2)) {
+						if (settlement.version === stamp || settlement.limitReported) continue;
+						settlement.limitReported = true;
+						throw new Error("收尾期间文件仍在变化，最新版本尚待检查。");
+					}
+					item.settlement = { version: stamp, attempts: (settlement?.attempts ?? 0) + 1 };
+				}
 				const outcome = await ctx.executeTool(target.tool, target.args, { signal: stop });
 				active.manual.delete(outcome.toolCall.id);
 				if (stop.aborted) return;
@@ -263,6 +290,11 @@ export function registerAutoPreview(pi: ExtensionAPI): void {
 				if (stamp !== (await revision(active.root, target))) {
 					throw new Error("截图期间文件再次变更，请检查最新版本。");
 				}
+				// A development server can finish rebuilding after the first capture without a new watch-file change.
+				// Compare one fresh page at settlement and only send the model a second image if it changed.
+				const hash = target.tool === "screenshot_web" ? hashImage(image) : undefined;
+				recordDelivery(item, stamp, hashToConfirm ? undefined : hash);
+				if (hashToConfirm && hash === hashToConfirm) continue;
 				entries.push({
 					type: "custom_message",
 					customType: "visual-preview",
@@ -272,10 +304,7 @@ export function registerAutoPreview(pi: ExtensionAPI): void {
 			} catch (error) {
 				if (stop.aborted) return;
 				// An invalid watch path cannot be versioned. Report it once for this task.
-				if (stamp === undefined) {
-					item.earlyAttempt = true;
-					item.finalAttempts = 2;
-				}
+				if (stamp === undefined) item.disabled = true;
 				entries.push({
 					type: "custom_message",
 					customType: "visual-preview",
