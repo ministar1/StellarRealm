@@ -7,9 +7,10 @@ import { ansiLinesToHtml } from "../../core/export-html/ansi-to-html.ts";
 import type { WebTerminal } from "./web-terminal.ts";
 
 const files = new Map([
-	["/", ["web.html", "text/html"]],
-	["/web.css", ["web.css", "text/css"]],
-	["/web.js", ["web.js", "text/javascript"]],
+	["/", ["web.html", "text/html; charset=utf-8"]],
+	["/web.css", ["web.css", "text/css; charset=utf-8"]],
+	["/web.js", ["web.js", "text/javascript; charset=utf-8"]],
+	["/stellarrealm.png", ["stellarrealm.png", "image/png"]],
 ]);
 
 async function input(request: IncomingMessage, response: ServerResponse, terminal: WebTerminal): Promise<void> {
@@ -88,7 +89,7 @@ export async function serveWebTerminal(terminal: WebTerminal, port: number): Pro
 			cursor,
 			columns: terminal.columns,
 			title: terminal.title,
-			html: ansiLinesToHtml(lines),
+			html: ansiLinesToHtml(lines, true),
 		});
 		res.writeHead(200, { "Content-Type": "application/json", ETag: `"${version}"` }).end(rendered);
 	}
@@ -98,7 +99,7 @@ export async function serveWebTerminal(terminal: WebTerminal, port: number): Pro
 		res.setHeader("Referrer-Policy", "no-referrer");
 		res.setHeader(
 			"Content-Security-Policy",
-			"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+			"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 		);
 		if (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== `http://${host}`)) {
 			res.writeHead(403).end();
@@ -107,7 +108,7 @@ export async function serveWebTerminal(terminal: WebTerminal, port: number): Pro
 		const path = req.url ?? "/";
 		const asset = assets.get(path);
 		if (req.method === "GET" && asset) {
-			res.writeHead(200, { "Content-Type": `${asset.type}; charset=utf-8` }).end(asset.bytes);
+			res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
 		} else if (req.method === "GET" && path === "/health") {
 			res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true,"name":"sr-web"}');
 		} else if (req.headers.authorization !== `Bearer ${token}`) {

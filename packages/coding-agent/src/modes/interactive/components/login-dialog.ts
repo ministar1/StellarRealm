@@ -13,11 +13,22 @@ import {
 } from "@earendil-works/pi-tui";
 import { copyToClipboard } from "../../../utils/clipboard.ts";
 import { openBrowser } from "../../../utils/open-browser.ts";
+import { hasWebUi, uiText } from "../../../utils/ui-text.ts";
 import { displayUrl, webUrl } from "../../../utils/web-url.ts";
 import { theme } from "../theme/theme.ts";
 import { AuthUrlComponent } from "./auth-url.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint } from "./keybinding-hints.ts";
+
+/** Provider prompts arrive as formatted text. Keep provider names, codes and callback URLs intact. */
+export function authPromptText(text: string): string {
+	if (!hasWebUi()) return text;
+	const apiKey = /^Enter (.+) API key$/.exec(text);
+	if (apiKey) return uiText`Enter ${apiKey[1]} API key`;
+	const callback = /^Listening for (OAuth|OpenRouter OAuth) callback on (\S+)$/.exec(text);
+	if (callback) return uiText`Listening for ${callback[1]} callback on ${callback[2]}`;
+	return uiText(text);
+}
 
 /** `text` as a terminal hyperlink to `url` when that is a web URL, else plain `text`. */
 function webLink(text: string, url: string): string {
@@ -63,7 +74,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 		this.onComplete = onComplete;
 
 		const providerName = providerNameOverride || providerId;
-		const title = titleOverride ?? `Login to ${providerName}`;
+		const title = titleOverride ?? uiText`Login to ${providerName}`;
 
 		// Top border
 		this.addChild(new DynamicBorder());
@@ -136,7 +147,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 
 		if (instructions) {
 			this.contentContainer.addChild(new Spacer(1));
-			this.contentContainer.addChild(new Text(theme.fg("warning", instructions), 1, 0));
+			this.contentContainer.addChild(new Text(theme.fg("warning", authPromptText(instructions)), 1, 0));
 		}
 
 		if (target !== undefined) openBrowser(target);
@@ -159,17 +170,17 @@ export class LoginDialogComponent extends Container implements Focusable {
 		const shownUrl = displayUrl(info.verificationUri);
 		this.contentContainer.addChild(new Text(theme.fg("accent", webLink(shownUrl, shownUrl)), 1, 0));
 
-		const clickHint = process.platform === "darwin" ? "Cmd+click to open" : "Ctrl+click to open";
+		const clickHint = process.platform === "darwin" ? uiText("Cmd+click to open") : uiText("Ctrl+click to open");
 		this.contentContainer.addChild(new Text(theme.fg("dim", webLink(clickHint, info.verificationUri)), 1, 0));
 		this.contentContainer.addChild(new Spacer(1));
-		this.contentContainer.addChild(new Text(theme.fg("warning", `Enter code: ${info.userCode}`), 1, 0));
+		this.contentContainer.addChild(new Text(theme.fg("warning", uiText`Enter code: ${info.userCode}`), 1, 0));
 
 		if (!this.signal.aborted && (info.openBrowserOnConfirm || info.copyCodeOnConfirm)) {
 			const actionLabel = info.openBrowserOnConfirm
 				? info.copyCodeOnConfirm
-					? "to open browser and copy code"
-					: "to open browser"
-				: "to copy code";
+					? uiText("to open browser and copy code")
+					: uiText("to open browser")
+				: uiText("to copy code");
 			// Reuse this single row for progress/result text, including in narrow terminals.
 			const hint = new Container();
 			hint.addChild(new TruncatedText(`(${keyHint("tui.select.confirm", actionLabel)})`, 1, 0));
@@ -182,17 +193,20 @@ export class LoginDialogComponent extends Container implements Focusable {
 
 	private setDeviceCodeStatus(hint: Container, message: string): void {
 		if (this.signal.aborted || !this.focused || !this.contentContainer.children.includes(hint)) return;
-		hint.children = [new TruncatedText(theme.fg("dim", message), 1, 0)];
+		hint.children = [new TruncatedText(theme.fg("dim", authPromptText(message)), 1, 0)];
 		this.tui.requestRender();
 	}
 
 	private activateDeviceCode(info: OAuthDeviceCodeInfo, hint: Container): void {
-		this.setDeviceCodeStatus(hint, info.copyCodeOnConfirm ? "Copying code..." : "Browser open requested");
+		this.setDeviceCodeStatus(
+			hint,
+			info.copyCodeOnConfirm ? uiText("Copying code...") : uiText("Browser open requested"),
+		);
 		if (info.copyCodeOnConfirm) {
 			// Do not delay polling or browser opening while clipboard tools are running.
 			void copyToClipboard(info.userCode)
-				.then(() => this.setDeviceCodeStatus(hint, "Code copied to clipboard"))
-				.catch(() => this.setDeviceCodeStatus(hint, "Copy code manually"));
+				.then(() => this.setDeviceCodeStatus(hint, uiText("Code copied to clipboard")))
+				.catch(() => this.setDeviceCodeStatus(hint, uiText("Copy code manually")));
 		}
 		if (info.openBrowserOnConfirm) {
 			try {
@@ -211,7 +225,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 		this.clearDeviceCodeAction();
 		this.input.setValue("");
 		this.contentContainer.addChild(new Spacer(1));
-		this.contentContainer.addChild(new Text(theme.fg("dim", prompt), 1, 0));
+		this.contentContainer.addChild(new Text(theme.fg("dim", authPromptText(prompt)), 1, 0));
 		this.contentContainer.addChild(this.input);
 		this.contentContainer.addChild(new Text(`(${keyHint("tui.select.cancel", "to cancel")})`, 1, 0));
 		this.tui.requestRender();
@@ -229,9 +243,9 @@ export class LoginDialogComponent extends Container implements Focusable {
 	showPrompt(message: string, placeholder?: string): Promise<string> {
 		this.clearDeviceCodeAction();
 		this.contentContainer.addChild(new Spacer(1));
-		this.contentContainer.addChild(new Text(theme.fg("text", message), 1, 0));
+		this.contentContainer.addChild(new Text(theme.fg("text", authPromptText(message)), 1, 0));
 		if (placeholder) {
-			this.contentContainer.addChild(new Text(theme.fg("dim", `e.g., ${placeholder}`), 1, 0));
+			this.contentContainer.addChild(new Text(theme.fg("dim", uiText`e.g., ${placeholder}`), 1, 0));
 		}
 		this.contentContainer.addChild(this.input);
 		this.contentContainer.addChild(
@@ -266,10 +280,10 @@ export class LoginDialogComponent extends Container implements Focusable {
 	/** Show provider-owned information and links without starting an auth callback flow. */
 	showInfo(message: string, links: readonly AuthInfoLink[] = [], showCloseHint = false): void {
 		this.contentContainer.addChild(new Spacer(1));
-		this.contentContainer.addChild(new Text(theme.fg("text", message), 1, 0));
+		this.contentContainer.addChild(new Text(theme.fg("text", authPromptText(message)), 1, 0));
 		for (const link of links) {
 			const url = displayUrl(link.url);
-			const text = link.label ? `${link.label}: ${url}` : url;
+			const text = link.label ? `${uiText(link.label)}: ${url}` : url;
 			this.contentContainer.addChild(new Text(theme.fg("accent", webLink(text, url)), 1, 0));
 		}
 		if (showCloseHint) {
@@ -284,7 +298,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 	 */
 	showWaiting(message: string): void {
 		this.contentContainer.addChild(new Spacer(1));
-		this.contentContainer.addChild(new Text(theme.fg("dim", message), 1, 0));
+		this.contentContainer.addChild(new Text(theme.fg("dim", authPromptText(message)), 1, 0));
 		this.contentContainer.addChild(new Text(`(${keyHint("tui.select.cancel", "to cancel")})`, 1, 0));
 		this.tui.requestRender();
 	}
@@ -293,7 +307,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 	 * Called by onProgress callback
 	 */
 	showProgress(message: string): void {
-		this.contentContainer.addChild(new Text(theme.fg("dim", message), 1, 0));
+		this.contentContainer.addChild(new Text(theme.fg("dim", authPromptText(message)), 1, 0));
 		this.tui.requestRender();
 	}
 

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripBom } from "../../utils/text.ts";
+import { uiText } from "../../utils/ui-text.ts";
 
 export interface ExternalEditorOptions {
 	command: string;
@@ -18,7 +19,9 @@ export async function editInExternalEditor(options: ExternalEditorOptions): Prom
 		const filePath = join(directory, "prompt.md");
 		writeFileSync(filePath, options.content, "utf-8");
 		const [editor, ...editorArgs] = options.command.split(" ");
-		process.stdout.write(`Launching external editor: ${options.command}\nPi will resume when the editor exits.\n`);
+		process.stdout.write(
+			uiText`Launching external editor: ${options.command}\nPi will resume when the editor exits.\n`,
+		);
 
 		// Do not use spawnSync here. On Windows, synchronous child_process calls can keep
 		// Node/libuv's console input read active after the parent pauses stdin, racing
@@ -39,12 +42,12 @@ export async function editInExternalEditor(options: ExternalEditorOptions): Prom
 		});
 
 		if (exit === null) {
-			return { status: "failed", message: `Failed to launch external editor: ${options.command}` };
+			return { status: "failed", message: uiText`Failed to launch external editor: ${options.command}` };
 		}
 		if (exit !== 0) {
 			return {
 				status: "failed",
-				message: `External editor exited with ${typeof exit === "number" ? `code ${exit}` : exit}; prompt unchanged`,
+				message: uiText`External editor exited with ${typeof exit === "number" ? uiText`code ${exit}` : exit}; prompt unchanged`,
 			};
 		}
 
@@ -54,7 +57,7 @@ export async function editInExternalEditor(options: ExternalEditorOptions): Prom
 		// unwritable temp dir lands here.
 		return {
 			status: "failed",
-			message: `External editor failed: ${error instanceof Error ? error.message : String(error)}; prompt unchanged`,
+			message: uiText`External editor failed: ${error instanceof Error ? error.message : String(error)}; prompt unchanged`,
 		};
 	} finally {
 		try {

@@ -4,6 +4,7 @@
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<title>StellarRealm</title>
+		<link rel="icon" type="image/png" href="/stellarrealm.png">
 		<link rel="stylesheet" href="/web.css">
 		<script src="/web.js" defer></script>
 	</head>
@@ -13,7 +14,7 @@
 			<output id="status" role="status">正在连接</output>
 		</header>
 		<form id="connect" hidden>
-			<label for="link">连接到 sr 会话</label>
+			<label for="link">连接到 StellarRealm 会话</label>
 			<p>粘贴启动终端显示的完整网页链接。</p>
 			<input id="link" type="password" autocomplete="off" required>
 			<button>连接</button>
@@ -21,11 +22,11 @@
 		<main id="workspace" hidden>
 			<div id="viewport">
 				<div id="terminal">
-					<div id="screen" aria-label="sr 会话"></div>
+					<div id="screen" aria-label="StellarRealm 会话"></div>
 					<span id="cursor" hidden></span>
 				</div>
 			</div>
-			<textarea id="input" aria-label="向 sr 输入，Enter 提交" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+			<textarea id="input" aria-label="向 StellarRealm 输入，按回车提交" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
 			<footer>
 				<span><kbd>/model</kbd> 选择模型</span>
 				<span><kbd>/resume</kbd> 打开历史</span>

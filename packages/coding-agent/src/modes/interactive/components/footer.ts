@@ -8,6 +8,7 @@ import type { ContextUsage } from "../../../core/extensions/types.ts";
 import type { ReadonlyFooterDataProvider } from "../../../core/footer-data-provider.ts";
 import { isUnknownModel } from "../../../core/model-resolver.ts";
 import { addUsageToTotals, createUsageTotals, type UsageTotals } from "../../../core/usage-totals.ts";
+import { uiText } from "../../../utils/ui-text.ts";
 import { theme } from "../theme/theme.ts";
 
 /**
@@ -248,7 +249,7 @@ export class FooterComponent implements Component {
 			["上下文占用", context],
 			["工具调用", `${toolCalls} 次`],
 			["首字时间", latency],
-			["输出速度", theme.fg("accent", `${formatResponseSpeed(latestResponse)} tok/s`)],
+			["输出速度", theme.fg("accent", uiText`${formatResponseSpeed(latestResponse)} tok/s`)],
 		];
 		if (model && this.footerData.getAvailableProviderCount() > 1) fields.push(["提供方", model.provider]);
 		const routed = this.session.routedModel;
@@ -310,12 +311,12 @@ export class FooterComponent implements Component {
 			statsParts.push(`CH${latestCacheHitRate.toFixed(1)}%`);
 		}
 
-		const cost = this.getCostText(usageTotals.cost, " (sub)");
+		const cost = this.getCostText(usageTotals.cost, uiText(" (sub)"));
 		if (cost) statsParts.push(cost);
 
 		// Colorize context percentage based on usage
 		let contextPercentStr: string;
-		const autoIndicator = this.autoCompactEnabled ? " (auto)" : "";
+		const autoIndicator = this.autoCompactEnabled ? uiText(" (auto)") : "";
 		const contextPercentDisplay =
 			contextPercent === "?"
 				? `?/${formatTokens(contextWindow)}${autoIndicator}`
@@ -335,7 +336,7 @@ export class FooterComponent implements Component {
 		let statsLeft = statsParts.join(" ");
 
 		// Add model name on the right side, plus thinking level if model supports it
-		const modelName = state.model?.id || "no-model";
+		const modelName = state.model?.id || uiText("no-model");
 
 		let statsLeftWidth = visibleWidth(statsLeft);
 
@@ -353,12 +354,12 @@ export class FooterComponent implements Component {
 		if (state.model?.reasoning) {
 			const thinkingLevel = state.thinkingLevel || "off";
 			rightSideWithoutProvider =
-				thinkingLevel === "off" ? `${modelName} • thinking off` : `${modelName} • ${thinkingLevel}`;
+				thinkingLevel === "off" ? uiText`${modelName} • thinking off` : `${modelName} • ${uiText(thinkingLevel)}`;
 		}
 		// A virtual model routes each request; show where the latest response went.
 		const routed = this.session.routedModel;
 		if (routed) {
-			const level = routed.thinkingLevel ? ` • ${routed.thinkingLevel}` : "";
+			const level = routed.thinkingLevel ? ` • ${uiText(routed.thinkingLevel)}` : "";
 			rightSideWithoutProvider += ` → ${routed.model.id}${level}`;
 		}
 

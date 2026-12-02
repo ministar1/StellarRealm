@@ -13,6 +13,7 @@ import { getTextOutput, replaceTabs, startToolTimer, str, toolTimerText } from "
 import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import { VisualLinePreview } from "../../modes/interactive/components/visual-truncate.ts";
 import { CodeHighlighter, type Theme } from "../../modes/interactive/theme/theme.ts";
+import { uiText } from "../../utils/ui-text.ts";
 import type { CodemodeNestedCall, CodemodeToolDetails } from "./tool.ts";
 
 const CODE_PREVIEW_LINES = 10;
@@ -28,7 +29,7 @@ interface CodemodeRenderState {
 }
 
 function expandHint(theme: Theme, hidden: number, noun: string): string {
-	return `${theme.fg("muted", `... (${hidden} more ${noun},`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+	return `${theme.fg("muted", uiText`... (${hidden} more ${uiText(noun)},`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
 }
 
 function formatDuration(ms: number | undefined): string {
@@ -76,11 +77,11 @@ export const codemodeRenderers: Pick<
 		startToolTimer(context);
 		// The code includes the `// @options:` line, so options show as part of the script.
 		const code = str((args as { code?: unknown } | undefined)?.code);
-		const title = theme.fg("toolTitle", theme.bold("codemode"));
+		const title = theme.fg("toolTitle", theme.bold(uiText("codemode")));
 		const component = (context.lastComponent as Container | undefined) ?? new Container();
 		component.clear();
 		if (code === null) {
-			component.addChild(new Text(`${title} ${theme.fg("error", "[invalid arg]")}`, 0, 0));
+			component.addChild(new Text(`${title} ${theme.fg("error", uiText("[invalid arg]"))}`, 0, 0));
 			return component;
 		}
 		component.addChild(new Text(title, 0, 0));
@@ -113,14 +114,14 @@ export const codemodeRenderers: Pick<
 			const lines = shown.map((call) => formatCall(call, theme, options.expanded));
 			if (shown.length < calls.length) {
 				lines.unshift(
-					`${theme.fg("muted", `... (${calls.length - shown.length} earlier calls,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
+					`${theme.fg("muted", uiText`... (${calls.length - shown.length} earlier calls,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
 				);
 			}
 			// Collapsed rows hide earlier calls, so the total covers every call.
 			const priced = calls.filter((call) => call.cost);
 			if (priced.length > 1) {
 				const total = priced.reduce((sum, call) => sum + (call.cost ?? 0), 0);
-				lines.push(theme.fg("muted", `Model calls: ${formatCost(total)}`));
+				lines.push(theme.fg("muted", uiText`Model calls: ${formatCost(total)}`));
 			}
 			component.addChild(new Spacer(1));
 			component.addChild(new Text(lines.join("\n"), 0, 0));
@@ -154,7 +155,8 @@ export const codemodeRenderers: Pick<
 				);
 				// The collapsed preview hides the truncation notice at the end, so name the file here.
 				const fullOutputPath = result.details?.fullOutputPath;
-				if (fullOutputPath) component.addChild(new Text(theme.fg("muted", `Full output: ${fullOutputPath}`), 0, 0));
+				if (fullOutputPath)
+					component.addChild(new Text(theme.fg("muted", uiText`Full output: ${fullOutputPath}`), 0, 0));
 			}
 		}
 		if (timerText) {

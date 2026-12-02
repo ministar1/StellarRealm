@@ -224,12 +224,12 @@ export function stripAnsiEscapes(text: string): string {
 /**
  * Convert ANSI-escaped text to HTML with inline styles.
  */
-export function ansiToHtml(text: string): string {
+export function ansiToHtml(text: string, webLogo = false): string {
 	const style = createEmptyStyle();
 	let result = "";
 	let lastIndex = 0;
 	let inSpan = false;
-	let inLink = false;
+	let closeLink = "";
 
 	const closeSpan = () => {
 		if (inSpan) {
@@ -270,13 +270,15 @@ export function ansiToHtml(text: string): string {
 				// Browsers strip C0 controls from URLs, so strip them before checking the scheme
 				const url = hyperlink[1].trim().replace(/[\x00-\x1f\x7f]/g, "");
 				closeSpan();
-				if (inLink) {
-					result += "</a>";
-					inLink = false;
-				}
+				result += closeLink;
+				closeLink = "";
 				if (url && SAFE_LINK_REGEX.test(url)) {
 					result += `<a href="${escapeHtml(url)}">`;
-					inLink = true;
+					closeLink = "</a>";
+				} else if (webLogo && (url === "stellarrealm:logo-top" || url === "stellarrealm:logo-bottom")) {
+					const row = url === "stellarrealm:logo-top" ? "top" : "bottom";
+					result += `<span class="brand-icon ${row}" aria-hidden="true">`;
+					closeLink = "</span>";
 				}
 				openSpan();
 			}
@@ -296,9 +298,7 @@ export function ansiToHtml(text: string): string {
 
 	// Close any open span and link
 	closeSpan();
-	if (inLink) {
-		result += "</a>";
-	}
+	result += closeLink;
 
 	return result;
 }
@@ -307,6 +307,6 @@ export function ansiToHtml(text: string): string {
  * Convert array of ANSI-escaped lines to HTML.
  * Each line is wrapped in a div element.
  */
-export function ansiLinesToHtml(lines: readonly string[]): string {
-	return lines.map((line) => `<div class="ansi-line">${ansiToHtml(line) || "&nbsp;"}</div>`).join("");
+export function ansiLinesToHtml(lines: readonly string[], webLogo = false): string {
+	return lines.map((line) => `<div class="ansi-line">${ansiToHtml(line, webLogo) || "&nbsp;"}</div>`).join("");
 }

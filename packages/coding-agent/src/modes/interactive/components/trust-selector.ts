@@ -4,6 +4,7 @@ import {
 	type ProjectTrustOption,
 	type ProjectTrustStoreEntry,
 } from "../../../core/trust-manager.ts";
+import { uiText } from "../../../utils/ui-text.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint, rawKeyHint } from "./keybinding-hints.ts";
@@ -20,11 +21,11 @@ export interface TrustSelectorOptions {
 
 function formatDecision(trustPath: string | undefined, decision: ProjectTrustStoreEntry | null): string {
 	if (decision === null) {
-		return "none";
+		return uiText("none");
 	}
-	const label = decision.decision ? "trusted" : "untrusted";
+	const label = uiText(decision.decision ? "trusted" : "untrusted");
 	if (trustPath !== undefined && decision.path !== trustPath) {
-		return `${label} (inherited from ${decision.path})`;
+		return uiText`${label} (inherited from ${decision.path})`;
 	}
 	return `${label} (${decision.path})`;
 }
@@ -51,21 +52,25 @@ export class TrustSelectorComponent extends Container {
 
 		this.addChild(new DynamicBorder());
 		this.addChild(new Spacer(1));
-		this.addChild(new Text(theme.fg("accent", theme.bold("Project trust")), 1, 0));
+		this.addChild(new Text(theme.fg("accent", theme.bold(uiText("Project trust"))), 1, 0));
 		this.addChild(new Text(theme.fg("muted", options.cwd), 1, 0));
 		this.addChild(new Spacer(1));
 		this.addChild(
 			new Text(
 				theme.fg(
 					"muted",
-					`Saved decision: ${formatDecision(this.trustOptions[0]?.savedPath, options.savedDecision)}`,
+					uiText`Saved decision: ${formatDecision(this.trustOptions[0]?.savedPath, options.savedDecision)}`,
 				),
 				1,
 				0,
 			),
 		);
 		this.addChild(
-			new Text(theme.fg("muted", `Current session: ${options.projectTrusted ? "trusted" : "untrusted"}`), 1, 0),
+			new Text(
+				theme.fg("muted", uiText`Current session: ${uiText(options.projectTrusted ? "trusted" : "untrusted")}`),
+				1,
+				0,
+			),
 		);
 		this.addChild(new Spacer(1));
 

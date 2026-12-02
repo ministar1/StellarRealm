@@ -1,4 +1,5 @@
 import { ProcessTerminal, type Terminal } from "@earendil-works/pi-tui";
+import { type InteractiveLocale, withInteractiveLocale } from "../../utils/ui-text.ts";
 import type { WebView } from "./server.ts";
 
 /** One input handler and one renderer, also while a startup dialog owns the terminal. */
@@ -10,6 +11,7 @@ export class WebTerminal implements Terminal {
 	private height = 34;
 	private opened?: Promise<WebView>;
 	title = "StellarRealm";
+	readonly locale: InteractiveLocale = {};
 	present?: Terminal["present"];
 
 	constructor(local = Boolean(process.stdin.isTTY && process.stdout.isTTY)) {
@@ -18,7 +20,12 @@ export class WebTerminal implements Terminal {
 
 	async open(port: number): Promise<string> {
 		this.opened ??= import("./server.ts")
-			.then(({ serveWebTerminal }) => serveWebTerminal(this, port))
+			.then(async ({ serveWebTerminal }) => {
+				const { messages } = await import("./zh-cn.ts");
+				const view = await serveWebTerminal(this, port);
+				this.locale.messages = messages;
+				return view;
+			})
 			.catch((error: unknown) => {
 				this.opened = undefined;
 				throw error;
@@ -33,9 +40,10 @@ export class WebTerminal implements Terminal {
 	}
 
 	start(input: (data: string) => void, resized: () => void): void {
-		this.input = input;
-		this.resized = resized;
-		this.local?.start(input, resized);
+		// Terminal and HTTP events can originate outside the async context that created this session.
+		this.input = (data) => withInteractiveLocale(this.locale, () => input(data));
+		this.resized = () => withInteractiveLocale(this.locale, resized);
+		this.local?.start(this.input, this.resized);
 	}
 	stop(): void {
 		this.input = undefined;

@@ -33,6 +33,11 @@ export interface SettingsListTheme {
 
 export interface SettingsListOptions {
 	enableSearch?: boolean;
+	/** Display-only labels. Stored values and change callbacks use the original strings. */
+	formatValue?: (value: string, item: SettingItem) => string;
+	emptyText?: string;
+	noMatchText?: string;
+	formatHint?: (confirm: string, cancel: string, searchable: boolean) => string;
 }
 
 export class SettingsList implements Component {
@@ -47,6 +52,7 @@ export class SettingsList implements Component {
 	private onCancel: () => void;
 	private searchInput?: Input;
 	private searchEnabled: boolean;
+	private readonly options: SettingsListOptions;
 
 	// Submenu state
 	private submenuComponent: Component | null = null;
@@ -62,6 +68,7 @@ export class SettingsList implements Component {
 		options: SettingsListOptions = {},
 	) {
 		this.items = items;
+		this.options = options;
 		this.filteredItems = items;
 		this.maxVisible = maxVisible;
 		this.theme = theme;
@@ -112,7 +119,7 @@ export class SettingsList implements Component {
 		}
 
 		if (this.items.length === 0) {
-			lines.push(this.theme.hint("  No settings available"));
+			lines.push(this.theme.hint(this.options.emptyText ?? "  No settings available"));
 			if (this.searchEnabled) {
 				this.addHintLine(lines, width);
 			}
@@ -121,7 +128,7 @@ export class SettingsList implements Component {
 
 		const displayItems = this.getDisplayItems();
 		if (displayItems.length === 0) {
-			lines.push(truncateToWidth(this.theme.hint("  No matching settings"), width));
+			lines.push(truncateToWidth(this.theme.hint(this.options.noMatchText ?? "  No matching settings"), width));
 			this.addHintLine(lines, width);
 			return lines;
 		}
@@ -150,7 +157,8 @@ export class SettingsList implements Component {
 			const usedWidth = prefixWidth + maxLabelWidth + visibleWidth(separator);
 			const valueMaxWidth = width - usedWidth - 2;
 
-			const valueText = this.theme.value(truncateToWidth(item.currentValue, valueMaxWidth, ""), isSelected);
+			const value = this.options.formatValue?.(item.currentValue, item) ?? item.currentValue;
+			const valueText = this.theme.value(truncateToWidth(value, valueMaxWidth, ""), isSelected);
 
 			lines.push(truncateToWidth(prefix + labelText + separator + valueText, width));
 		}
@@ -323,13 +331,12 @@ export class SettingsList implements Component {
 	private addHintLine(lines: string[], width: number): void {
 		const kb = getKeybindings();
 		const confirm = [...kb.getKeys("tui.select.confirm"), "space"].join("/");
-		const keysHint = `${confirm} to change · ${kb.getKeys("tui.select.cancel").join("/")} to cancel`;
+		const cancel = kb.getKeys("tui.select.cancel").join("/");
+		const keysHint = `${confirm} to change · ${cancel} to cancel`;
+		const hint =
+			this.options.formatHint?.(confirm, cancel, this.searchEnabled) ??
+			(this.searchEnabled ? `  Type to search · ${keysHint}` : `  ${keysHint}`);
 		lines.push("");
-		lines.push(
-			truncateToWidth(
-				this.theme.hint(this.searchEnabled ? `  Type to search · ${keysHint}` : `  ${keysHint}`),
-				width,
-			),
-		);
+		lines.push(truncateToWidth(this.theme.hint(hint), width));
 	}
 }

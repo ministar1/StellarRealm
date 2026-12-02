@@ -3,6 +3,7 @@ import chalk from "chalk";
 import type { ProjectTrustContext } from "../core/extensions/types.ts";
 import type { AppMode } from "../core/project-trust.ts";
 import type { SettingsManager } from "../core/settings-manager.ts";
+import { uiText } from "../utils/ui-text.ts";
 import { showStartupInput, showStartupSelector } from "./startup-ui.ts";
 
 export function createProjectTrustContext(options: {
@@ -44,8 +45,8 @@ export function createProjectTrustContext(options: {
 						options.settingsManager,
 						`${title}\n${message}`,
 						[
-							{ label: "Yes", value: true },
-							{ label: "No", value: false },
+							{ label: uiText("Yes"), value: true },
+							{ label: uiText("No"), value: false },
 						],
 						opts?.blockedKind ?? "permission",
 						options.terminal,

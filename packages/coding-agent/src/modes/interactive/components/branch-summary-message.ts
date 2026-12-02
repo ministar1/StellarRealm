@@ -1,6 +1,7 @@
 import { Box, Container, Markdown, type MarkdownTheme, MouseRegion, Spacer, Text } from "@earendil-works/pi-tui";
 import type { MarkdownTransformer } from "../../../core/extensions/types.ts";
 import type { BranchSummaryMessage } from "../../../core/messages.ts";
+import { uiText } from "../../../utils/ui-text.ts";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
 import { keyText } from "./keybinding-hints.ts";
 import { createMarkdownTransform } from "./markdown-transform.ts";
@@ -57,7 +58,7 @@ export class BranchSummaryMessageComponent extends Box {
 		content.addChild(new Spacer(1));
 
 		if (this.expanded) {
-			const header = "**Branch Summary**\n\n";
+			const header = uiText("**Branch Summary**\n\n");
 			const transform = createMarkdownTransform(
 				"summary",
 				() => false,
@@ -79,9 +80,9 @@ export class BranchSummaryMessageComponent extends Box {
 		} else {
 			content.addChild(
 				new Text(
-					theme.fg("customMessageText", "Branch summary (") +
+					theme.fg("customMessageText", uiText("Branch summary (")) +
 						theme.fg("dim", keyText("app.tools.expand")) +
-						theme.fg("customMessageText", " to expand)"),
+						theme.fg("customMessageText", uiText(" to expand)")),
 					0,
 					0,
 				),

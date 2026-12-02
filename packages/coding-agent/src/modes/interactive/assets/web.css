@@ -80,6 +80,31 @@ main {
 .ansi-line {
 	min-height: var(--line);
 }
+.brand-icon {
+	position: relative;
+	display: inline-block;
+	vertical-align: top;
+	overflow: hidden;
+	width: 4ch;
+	height: var(--line);
+	color: transparent;
+}
+.brand-icon span {
+	visibility: hidden;
+}
+.brand-icon::after {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	height: calc(2 * var(--line));
+	background: center / contain no-repeat url("/stellarrealm.png");
+}
+.brand-icon.top::after {
+	top: 0;
+}
+.brand-icon.bottom::after {
+	bottom: 0;
+}
 a {
 	color: #a2c5ef;
 }

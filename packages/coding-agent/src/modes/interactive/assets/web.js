@@ -27,7 +27,7 @@ async function post(value) {
 		headers: { ...headers(), "Content-Type": "application/json" },
 		body: JSON.stringify(value),
 	});
-	if (!res.ok) throw new Error(res.status === 409 ? "sr 正在切换界面，请重试" : "输入未确认，请检查当前会话");
+	if (!res.ok) throw new Error(res.status === 409 ? "StellarRealm 正在切换界面，请重试" : "输入未确认，请检查当前会话");
 }
 async function send(...keys) {
 	if (!ready) return;
@@ -91,7 +91,7 @@ async function display() {
 			mode = frame.mode;
 			latestFrame = frame;
 			byId("title").textContent = frame.title;
-			document.title = frame.title + " · StellarRealm";
+			document.title = frame.title.startsWith("StellarRealm") ? frame.title : frame.title + " · StellarRealm";
 			if (!ready) {
 				localStorage.setItem(keyName, token);
 				connect.hidden = true;
@@ -204,6 +204,12 @@ let pressed = false;
 viewport.addEventListener("pointerdown", (e) => {
 	if (e.target.closest("a") || e.shiftKey || e.button !== 0) return;
 	focus();
+	if (e.target.closest(".brand-icon")) {
+		for (const half of screen.querySelectorAll(".brand-icon")) {
+			half.animate([{ transform: "rotateY(0deg)" }, { transform: "rotateY(360deg)" }], { duration: 650, easing: "ease-in-out" });
+		}
+		return;
+	}
 	if (mode === "fullscreen") {
 		e.preventDefault();
 		pressed = true;

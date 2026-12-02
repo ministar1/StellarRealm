@@ -16,6 +16,7 @@ import {
 import type { SessionTreeNode } from "../../../core/session-manager.ts";
 import { formatReadLineRange } from "../../../core/tools/render-utils.ts";
 import { shortenHomePath } from "../../../utils/paths.ts";
+import { uiText } from "../../../utils/ui-text.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { formatKeyText, keyHint } from "./keybinding-hints.ts";
@@ -596,7 +597,7 @@ class TreeList implements Component {
 				parts.push("compaction");
 				break;
 			case "branch_summary":
-				parts.push("branch summary", entry.summary);
+				parts.push(uiText("branch summary"), entry.summary);
 				break;
 			case "session_info":
 				parts.push("title");
@@ -612,7 +613,7 @@ class TreeList implements Component {
 				parts.push("custom", entry.customType);
 				break;
 			case "context_edit":
-				parts.push("context edit", entry.replacement === null ? "omit" : "replace", entry.targetId);
+				parts.push(uiText("context edit"), entry.replacement === null ? "omit" : "replace", entry.targetId);
 				break;
 			case "label":
 				parts.push("label", entry.label ?? "");
@@ -651,20 +652,20 @@ class TreeList implements Component {
 		let labels = "";
 		switch (this.filterMode) {
 			case "no-tools":
-				labels += " [no-tools]";
+				labels += uiText(" [no-tools]");
 				break;
 			case "user-only":
-				labels += " [user]";
+				labels += uiText(" [user]");
 				break;
 			case "labeled-only":
-				labels += " [labeled]";
+				labels += uiText(" [labeled]");
 				break;
 			case "all":
-				labels += " [all]";
+				labels += uiText(" [all]");
 				break;
 		}
 		if (this.showLabelTimestamps) {
-			labels += " [+label time]";
+			labels += uiText(" [+label time]");
 		}
 		return labels;
 	}
@@ -673,7 +674,7 @@ class TreeList implements Component {
 		const lines: string[] = [];
 
 		if (this.filteredNodes.length === 0) {
-			lines.push(truncateToWidth(theme.fg("muted", "  No entries found"), width));
+			lines.push(truncateToWidth(theme.fg("muted", uiText("  No entries found")), width));
 			lines.push(truncateToWidth(theme.fg("muted", `  (0/0)${this.getStatusLabels()}`), width));
 			return lines;
 		}
@@ -786,19 +787,19 @@ class TreeList implements Component {
 				if (role === "user") {
 					const msgWithContent = msg as { content?: unknown };
 					const content = normalize(this.extractContent(msgWithContent.content));
-					result = theme.fg("accent", "user: ") + content;
+					result = theme.fg("accent", uiText("user: ")) + content;
 				} else if (role === "assistant") {
 					const msgWithContent = msg as { content?: unknown; stopReason?: string; errorMessage?: string };
 					const textContent = normalize(this.extractContent(msgWithContent.content));
 					if (textContent) {
-						result = theme.fg("success", "assistant: ") + textContent;
+						result = theme.fg("success", uiText("assistant: ")) + textContent;
 					} else if (msgWithContent.stopReason === "aborted") {
-						result = theme.fg("success", "assistant: ") + theme.fg("muted", "(aborted)");
+						result = theme.fg("success", uiText("assistant: ")) + theme.fg("muted", uiText("(aborted)"));
 					} else if (msgWithContent.errorMessage) {
 						const errMsg = normalize(msgWithContent.errorMessage).slice(0, 80);
-						result = theme.fg("success", "assistant: ") + theme.fg("error", errMsg);
+						result = theme.fg("success", uiText("assistant: ")) + theme.fg("error", errMsg);
 					} else {
-						result = theme.fg("success", "assistant: ") + theme.fg("muted", "(no content)");
+						result = theme.fg("success", uiText("assistant: ")) + theme.fg("muted", uiText("(no content)"));
 					}
 				} else if (role === "toolResult") {
 					const toolMsg = msg as { toolCallId?: string; toolName?: string };
@@ -829,31 +830,38 @@ class TreeList implements Component {
 			}
 			case "compaction": {
 				const tokens = Math.round(entry.tokensBefore / 1000);
-				result = theme.fg("borderAccent", `[compaction: ${tokens}k tokens]`);
+				result = theme.fg("borderAccent", uiText`[compaction: ${tokens}k tokens]`);
 				break;
 			}
 			case "branch_summary":
-				result = theme.fg("warning", `[branch summary]: `) + normalize(entry.summary);
+				result = theme.fg("warning", uiText(`[branch summary]: `)) + normalize(entry.summary);
 				break;
 			case "model_change":
-				result = theme.fg("dim", `[model: ${entry.modelId}]`);
+				result = theme.fg("dim", uiText`[model: ${entry.modelId}]`);
 				break;
 			case "thinking_level_change":
-				result = theme.fg("dim", `[thinking: ${entry.thinkingLevel}]`);
+				result = theme.fg("dim", uiText`[thinking: ${entry.thinkingLevel}]`);
 				break;
 			case "custom":
-				result = theme.fg("dim", `[custom: ${entry.customType}]`);
+				result = theme.fg("dim", uiText`[custom: ${entry.customType}]`);
 				break;
 			case "context_edit":
-				result = theme.fg("dim", `[context ${entry.replacement === null ? "omit" : "replace"}: ${entry.targetId}]`);
+				result = theme.fg(
+					"dim",
+					uiText`[context ${entry.replacement === null ? "omit" : "replace"}: ${entry.targetId}]`,
+				);
 				break;
 			case "label":
-				result = theme.fg("dim", `[label: ${entry.label ?? "(cleared)"}]`);
+				result = theme.fg("dim", uiText`[label: ${entry.label ?? uiText("(cleared)")}]`);
 				break;
 			case "session_info":
 				result = entry.name
-					? [theme.fg("dim", "[title: "), theme.fg("dim", entry.name), theme.fg("dim", "]")].join("")
-					: [theme.fg("dim", "[title: "), theme.italic(theme.fg("dim", "empty")), theme.fg("dim", "]")].join("");
+					? [theme.fg("dim", uiText("[title: ")), theme.fg("dim", entry.name), theme.fg("dim", "]")].join("")
+					: [
+							theme.fg("dim", uiText("[title: ")),
+							theme.italic(theme.fg("dim", "empty")),
+							theme.fg("dim", "]"),
+						].join("");
 				break;
 			default:
 				result = "";
@@ -952,15 +960,15 @@ class TreeList implements Component {
 		switch (name) {
 			case "read": {
 				const path = shortenPath(String(args.path || args.file_path || ""));
-				return `[read: ${path}${formatReadLineRange(args.offset, args.limit)}]`;
+				return uiText`[read: ${path}${formatReadLineRange(args.offset, args.limit)}]`;
 			}
 			case "write": {
 				const path = shortenPath(String(args.path || args.file_path || ""));
-				return `[write: ${path}]`;
+				return uiText`[write: ${path}]`;
 			}
 			case "edit": {
 				const path = shortenPath(String(args.path || args.file_path || ""));
-				return `[edit: ${path}]`;
+				return uiText`[edit: ${path}]`;
 			}
 			case "bash": {
 				const rawCmd = String(args.command || "");
@@ -968,21 +976,21 @@ class TreeList implements Component {
 					.replace(/[\n\t]/g, " ")
 					.trim()
 					.slice(0, 50);
-				return `[bash: ${cmd}${rawCmd.length > 50 ? "..." : ""}]`;
+				return uiText`[bash: ${cmd}${rawCmd.length > 50 ? "..." : ""}]`;
 			}
 			case "grep": {
 				const pattern = String(args.pattern || "");
 				const path = shortenPath(String(args.path || "."));
-				return `[grep: /${pattern}/ in ${path}]`;
+				return uiText`[grep: /${pattern}/ in ${path}]`;
 			}
 			case "find": {
 				const pattern = String(args.pattern || "");
 				const path = shortenPath(String(args.path || "."));
-				return `[find: ${pattern} in ${path}]`;
+				return uiText`[find: ${pattern} in ${path}]`;
 			}
 			case "ls": {
 				const path = shortenPath(String(args.path || "."));
-				return `[ls: ${path}]`;
+				return uiText`[ls: ${path}]`;
 			}
 			default: {
 				// Custom tool - show name and truncated JSON args
@@ -1168,8 +1176,8 @@ class SearchLine implements Component, Focusable {
 
 		const query = this.treeList.getSearchQuery();
 		const line = query
-			? `  ${theme.fg("muted", "Type to search:")} ${theme.fg("accent", query)}`
-			: `  ${theme.fg("muted", "Type to search:")} `;
+			? `  ${theme.fg("muted", uiText("Type to search:"))} ${theme.fg("accent", query)}`
+			: `  ${theme.fg("muted", uiText("Type to search:"))} `;
 		if (!this.focused) return [truncateToWidth(line, width)];
 
 		const content = truncateToWidth(line, Math.max(0, width - 1));
@@ -1184,7 +1192,8 @@ class TreeHelp implements Component {
 	invalidate(): void {}
 
 	render(width: number): string[] {
-		const items = TREE_HELP_ITEMS.map(({ keys, label, labelFirst }) => {
+		const items = TREE_HELP_ITEMS.map(({ keys, label: action, labelFirst }) => {
+			const label = uiText(action);
 			const text = formatHelpKeys(keys);
 			if (!text) return label;
 			return labelFirst ? `${label} ${text}` : `${text} ${label}`;
@@ -1303,7 +1312,7 @@ class LabelInput implements Component, Focusable {
 		const lines: string[] = [];
 		const indent = "  ";
 		const availableWidth = width - indent.length;
-		lines.push(truncateToWidth(`${indent}${theme.fg("muted", "Label (empty to remove):")}`, width));
+		lines.push(truncateToWidth(`${indent}${theme.fg("muted", uiText("Label (empty to remove):"))}`, width));
 		lines.push(...this.input.render(availableWidth).map((line) => truncateToWidth(`${indent}${line}`, width)));
 		lines.push(
 			truncateToWidth(
@@ -1381,7 +1390,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
 
 		this.addChild(new Spacer(1));
 		this.addChild(new DynamicBorder());
-		this.addChild(new Text(theme.bold("  Session Tree"), 1, 0));
+		this.addChild(new Text(theme.bold(uiText("  Session Tree")), 1, 0));
 		this.addChild(new TreeHelp());
 		this.addChild(this.searchLine);
 		this.addChild(new DynamicBorder());

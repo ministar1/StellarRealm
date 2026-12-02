@@ -1,5 +1,6 @@
 import { Container, type SelectItem, SelectList, type SelectListLayoutOptions } from "@earendil-works/pi-tui";
-import { getAvailableThemes, getSelectListTheme } from "../theme/theme.ts";
+import { uiText } from "../../../utils/ui-text.ts";
+import { formatThemeLabel, getAvailableThemes, getSelectListTheme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 
 const THEME_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
@@ -27,8 +28,8 @@ export class ThemeSelectorComponent extends Container {
 		const themes = getAvailableThemes();
 		const themeItems: SelectItem[] = themes.map((name) => ({
 			value: name,
-			label: name,
-			description: name === currentTheme ? "(current)" : undefined,
+			label: formatThemeLabel(name),
+			description: name === currentTheme ? uiText("(current)") : undefined,
 		}));
 
 		// Add top border
