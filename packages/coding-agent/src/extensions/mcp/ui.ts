@@ -22,6 +22,7 @@ import { AuthUrlComponent } from "../../modes/interactive/components/auth-url.ts
 import { DynamicBorder } from "../../modes/interactive/components/dynamic-border.ts";
 import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import { getSelectListTheme, type Theme } from "../../modes/interactive/theme/theme.ts";
+import { uiText } from "../../utils/ui-text.ts";
 
 export interface McpMenu {
 	title: string;
@@ -85,7 +86,7 @@ export class McpManagerView implements McpUi, Component, Focusable {
 		this.tui = tui;
 		this.theme = theme;
 		this.keybindings = keybindings;
-		this.content = frame(theme, "MCP servers", [new Text(theme.fg("muted", "Loading…"), 1, 1)]);
+		this.content = frame(theme, uiText("MCP servers"), [new Text(theme.fg("muted", uiText("Loading…")), 1, 1)]);
 	}
 
 	get focused(): boolean {
@@ -130,7 +131,7 @@ export class McpManagerView implements McpUi, Component, Focusable {
 				body.push(new Spacer(1));
 				const footer = `${keyHint("tui.select.confirm", menu.confirmLabel)} • ${keyHint("tui.select.cancel", menu.cancelLabel)}`;
 				if (menu.items.length === 0) {
-					body.push(new Text(this.theme.fg("muted", menu.empty ?? "Nothing to show."), 1, 0));
+					body.push(new Text(this.theme.fg("muted", menu.empty ?? uiText("Nothing to show.")), 1, 0));
 					this.setContent(frame(this.theme, menu.title, body, keyHint("tui.select.cancel", menu.cancelLabel)), {
 						handleInput: (data) => {
 							if (this.keybindings.matches(data, "tui.select.cancel")) finish(undefined);
@@ -193,11 +194,18 @@ export class McpManagerView implements McpUi, Component, Focusable {
 			const link = new AuthUrlComponent(this.tui, authorizationUrl);
 			const body: Component[] = [
 				new Spacer(1),
-				new Text(this.theme.fg("muted", "Approve access in your browser. If it did not open, visit:"), 1, 0),
+				new Text(
+					this.theme.fg("muted", uiText("Approve access in your browser. If it did not open, visit:")),
+					1,
+					0,
+				),
 				link,
 				new Spacer(1),
 				new Text(
-					this.theme.fg("muted", "If the browser runs on another machine, paste the URL it was redirected to:"),
+					this.theme.fg(
+						"muted",
+						uiText("If the browser runs on another machine, paste the URL it was redirected to:"),
+					),
 					1,
 					0,
 				),

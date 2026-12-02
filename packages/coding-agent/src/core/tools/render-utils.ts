@@ -5,6 +5,7 @@ import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../utils/ansi.ts";
 import { resolvePath, shortenHomePath } from "../../utils/paths.ts";
 import { sanitizeBinaryOutput } from "../../utils/shell.ts";
+import { uiText } from "../../utils/ui-text.ts";
 import type { ToolRenderContext } from "../extensions/types.ts";
 
 export function shortenPath(path: unknown): string {
@@ -112,14 +113,14 @@ export function formatToolCallWithArgs(title: string, args: unknown, theme: Them
 /** Duration as `4.2s` below a minute, then `1m 30s` and `2h 3m 4s`. */
 export function formatToolDuration(ms: number): string {
 	const seconds = ms / 1000;
-	if (seconds < 60) return `${seconds.toFixed(1)}s`;
+	if (seconds < 60) return uiText`${seconds.toFixed(1)}s`;
 
 	const totalSeconds = Math.floor(seconds);
 	const minutes = Math.floor(totalSeconds / 60);
 	const remainder = totalSeconds % 60;
-	if (minutes < 60) return `${minutes}m ${remainder}s`;
+	if (minutes < 60) return uiText`${minutes}m ${remainder}s`;
 
-	return `${Math.floor(minutes / 60)}h ${minutes % 60}m ${remainder}s`;
+	return uiText`${Math.floor(minutes / 60)}h ${minutes % 60}m ${remainder}s`;
 }
 
 /** Renderer state of {@link startToolTimer} and {@link toolTimerText}, kept in `ToolRenderContext.state`. */
@@ -157,14 +158,14 @@ export function toolTimerText(context: ToolRenderContext<ToolTimerState>, isPart
 	}
 	// A final result's recorded duration wins: it is monotonic and survives reloads. The renderer's own clock is the
 	// fallback for live progress and for results stored without one.
-	if (!isPartial && context.durationMs !== undefined) return `Took ${formatToolDuration(context.durationMs)}`;
+	if (!isPartial && context.durationMs !== undefined) return uiText`Took ${formatToolDuration(context.durationMs)}`;
 	if (state.startedAt === undefined) return undefined;
 	const endTime = state.endedAt ?? Date.now();
-	return `${isPartial ? "Elapsed" : "Took"} ${formatToolDuration(endTime - state.startedAt)}`;
+	return `${uiText(isPartial ? "Elapsed" : "Took")} ${formatToolDuration(endTime - state.startedAt)}`;
 }
 
 export function invalidArgText(theme: Theme): string {
-	return theme.fg("error", "[invalid arg]");
+	return theme.fg("error", uiText("[invalid arg]"));
 }
 
 export function renderToolPath(

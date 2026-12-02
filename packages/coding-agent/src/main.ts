@@ -77,6 +77,7 @@ import { WebTerminal } from "./modes/web/web-terminal.ts";
 import { cleanupManagedInstall, handleConfigCommand, handlePackageCommand } from "./package-manager-cli.ts";
 import { openBrowser } from "./utils/open-browser.ts";
 import { isLocalPath, normalizePath, resolvePath } from "./utils/paths.ts";
+import { withInteractiveLocale } from "./utils/ui-text.ts";
 import { cleanupWindowsSelfUpdateQuarantine } from "./utils/windows-self-update.ts";
 
 const EXTENSION_LOAD_FAILURE_HINT = `Hint: Start without extensions using "${APP_NAME} -ne".`;
@@ -622,7 +623,7 @@ export interface MainOptions {
 export async function main(cliArgs: string[], options?: MainOptions) {
 	const terminal = new WebTerminal();
 	try {
-		return await runMain(cliArgs, options, terminal);
+		return await withInteractiveLocale(terminal.locale, () => runMain(cliArgs, options, terminal));
 	} finally {
 		await terminal.close();
 	}

@@ -2,7 +2,8 @@
  * Armin says hi! A fun easter egg with animated XBM art.
  */
 
-import type { Component, TUI } from "@earendil-works/pi-tui";
+import { type Component, type TUI, visibleWidth } from "@earendil-works/pi-tui";
+import { uiText } from "../../../utils/ui-text.ts";
 import { theme } from "../theme/theme.ts";
 
 // XBM image: 31x36 pixels, LSB first, 1=background, 0=foreground
@@ -101,8 +102,8 @@ export class ArminComponent implements Component {
 		});
 
 		// Add "ARMIN SAYS HI" at the end
-		const message = "ARMIN SAYS HI";
-		const msgPadRight = Math.max(0, width - padding - message.length);
+		const message = uiText("ARMIN SAYS HI");
+		const msgPadRight = Math.max(0, width - padding - visibleWidth(message));
 		this.cachedLines.push(` ${theme.fg("accent", message)}${" ".repeat(msgPadRight)}`);
 
 		this.cachedWidth = width;

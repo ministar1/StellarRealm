@@ -28,6 +28,7 @@ import type { SourceInfo } from "../../../core/source-info.ts";
 import { closeWatcher, watchWithErrorHandler } from "../../../utils/fs-watch.ts";
 import { getHighlightLanguageCount, highlight, supportsLanguage } from "../../../utils/syntax-highlight.ts";
 import { stripBom } from "../../../utils/text.ts";
+import { uiText } from "../../../utils/ui-text.ts";
 import { generateSystemThemeColors, SYSTEM_THEME_NAME, terminalAppearance } from "./system-theme.ts";
 import {
 	type ResolvedThemeColorValues,
@@ -39,6 +40,13 @@ import {
 } from "./theme-tokens.ts";
 
 export { SYSTEM_THEME_NAME } from "./system-theme.ts";
+
+export function formatThemeLabel(name: string): string {
+	return name
+		.split("/")
+		.map((part) => (["light", "dark", "system", "inkstone"].includes(part) ? uiText(part) : part))
+		.join("/");
+}
 
 // ============================================================================
 // Types & Schema
@@ -1086,7 +1094,7 @@ export function getSelectListTheme(): SelectListTheme {
 		selectedText: (text: string) => theme.fg("accent", text),
 		description: (text: string) => theme.fg("muted", text),
 		scrollInfo: (text: string) => theme.fg("muted", text),
-		noMatch: (text: string) => theme.fg("muted", text),
+		noMatch: (text: string) => theme.fg("muted", uiText(text)),
 	};
 }
 

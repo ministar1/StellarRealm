@@ -137,7 +137,7 @@ export class SessionSidebar implements Component, Focusable {
 				.filter((session) => session.id !== currentId || getSessionPathKey(session.path) !== currentKey)
 				.map((session) => ({
 					value: session.path,
-					label: `  ${displayTitle(session.name ?? (session.messageCount === 0 ? "暂无消息" : session.firstMessage))}`,
+					label: session.name ?? (session.messageCount === 0 ? "暂无消息" : session.firstMessage),
 					modified: session.modified.getTime(),
 				}));
 			this.error = undefined;
@@ -154,7 +154,10 @@ export class SessionSidebar implements Component, Focusable {
 		const currentPath = this.manager.getSessionFile() ?? "";
 		const title = displayTitle(this.manager.getSessionName() ?? "") || this.activity?.firstMessage || "新会话";
 		const modified = this.activity?.modified || Date.parse(this.manager.getHeader()?.timestamp ?? "");
-		const items: SelectItem[] = [...this.saved];
+		const items: SelectItem[] = this.saved.map((item) => ({
+			value: item.value,
+			label: `  ${displayTitle(item.label)}`,
+		}));
 		const insertion = this.saved.findIndex((item) => item.modified <= modified);
 		const currentIndex = insertion < 0 ? items.length : insertion;
 		items.splice(currentIndex, 0, { value: currentPath, label: `● ${title}` });
@@ -164,6 +167,11 @@ export class SessionSidebar implements Component, Focusable {
 		const selected = previous === undefined ? -1 : items.findIndex((item) => item.value === previous);
 		this.list.setSelectedIndex(selected < 0 ? currentIndex : selected);
 		this.list.onSelect = (item) => void this.select(item.value);
+	}
+
+	getSavedSessions(): readonly { value: string; label: string }[] {
+		this.ensureLoaded();
+		return this.saved;
 	}
 
 	private async select(path: string): Promise<void> {
@@ -212,7 +220,7 @@ export class SessionSidebar implements Component, Focusable {
 
 	invalidate(): void {}
 
-	render(width: number): string[] {
+	private ensureLoaded(): void {
 		if (this.needsLoad) {
 			this.needsLoad = false;
 			const controller = new AbortController();
@@ -220,6 +228,10 @@ export class SessionSidebar implements Component, Focusable {
 			// The renderer writes this frame before the project directory or its session files are read.
 			queueMicrotask(() => void this.loadSessions(controller.signal));
 		}
+	}
+
+	render(width: number): string[] {
+		this.ensureLoaded();
 		const height = this.options.ui.terminal.rows;
 		if (this.list && this.pageSize !== Math.max(1, height - 3)) this.rebuildList();
 		const lines = [theme.fg(this.focused ? "accent" : "text", theme.bold(" 项目会话"))];

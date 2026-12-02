@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import * as undici from "undici";
+import { uiText } from "../utils/ui-text.ts";
 
 export const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000;
 // Node's 250ms default can terminate valid connection attempts on high-latency routes.
@@ -39,7 +40,7 @@ export function formatHttpIdleTimeoutMs(timeoutMs: number): string {
 	if (choice) {
 		return choice.label;
 	}
-	return `${timeoutMs / 1000} sec`;
+	return uiText`${timeoutMs / 1000} sec`;
 }
 
 export function applyHttpProxySettings(httpProxy: string | undefined): void {

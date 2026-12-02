@@ -9,6 +9,10 @@
 - Added `protocol` to the shared `mcpServers` config fields (`"auto"` or `"2026-07-28"`)
 - Added hooks for MCP extensions on the stateless revision: `extensions` in `ClientCapabilities` and `ServerCapabilities`, and the `onExtensionResult` request option, which answers results of extension result types (such as `upload_required` of the files extension) with the `requestState` to send the request again with ([#12600](https://github.com/earendil-works/pi/issues/12600))
 
+### Fixed
+
+- Preserve the process error when a stdio server exits during initialization. A missing command on Windows now reports `ENOENT` in the server list.
+
 ## [1.7.0] - 2026-11-27
 
 ## [1.6.1] - 2026-11-25

@@ -121,10 +121,15 @@ export class StdioTransport extends TransportEvents implements McpTransport {
 		});
 		child.stderr?.on("data", (chunk: Buffer) => this.lines.readStderr(chunk));
 		child.stderr?.on("error", (error) => this.emitError(error));
+		let processError: Error | undefined;
+		child.on("error", (error) => {
+			processError = error;
+			if (!this.closed) this.emitError(error);
+		});
 		child.on("close", () => {
 			this.child = undefined;
 			this.lines.end();
-			this.emitClose();
+			this.emitClose(processError);
 		});
 
 		await new Promise<void>((resolve, reject) => {
@@ -138,9 +143,6 @@ export class StdioTransport extends TransportEvents implements McpTransport {
 			};
 			child.once("spawn", onSpawn);
 			child.once("error", onError);
-		});
-		child.on("error", (error) => {
-			if (!this.closed) this.emitError(error);
 		});
 	}
 

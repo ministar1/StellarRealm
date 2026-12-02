@@ -344,7 +344,7 @@ export class McpClient {
 			transport.onMessage((message) => this.handleMessage(message)),
 			// Transport errors are reported only. Pending requests fail when the transport closes.
 			transport.onError((error) => this.emitError(error)),
-			transport.onClose(() => this.handleTransportClose()),
+			transport.onClose((reason) => this.handleTransportClose(reason)),
 		];
 
 		try {
@@ -951,8 +951,8 @@ export class McpClient {
 		}
 	}
 
-	private handleTransportClose(): void {
-		this.markClosed(new McpConnectionClosedError());
+	private handleTransportClose(reason: Error = new McpConnectionClosedError()): void {
+		this.markClosed(reason);
 	}
 
 	/** Idempotent: rejects in-flight requests, aborts server requests we are serving, and flips the state. */

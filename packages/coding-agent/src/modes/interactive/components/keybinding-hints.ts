@@ -3,6 +3,7 @@
  */
 
 import { getKeybindings, type Keybinding, type KeyId } from "@earendil-works/pi-tui";
+import { hasWebUi, uiText } from "../../../utils/ui-text.ts";
 import { theme } from "../theme/theme.ts";
 
 export interface KeyTextFormatOptions {
@@ -11,7 +12,11 @@ export interface KeyTextFormatOptions {
 
 function formatKeyPart(part: string, options: KeyTextFormatOptions): string {
 	const displayPart = process.platform === "darwin" && part.toLowerCase() === "alt" ? "option" : part;
-	return options.capitalize ? displayPart.charAt(0).toUpperCase() + displayPart.slice(1) : displayPart;
+	if (hasWebUi()) {
+		if (/^f\d+$/i.test(displayPart)) return displayPart.toUpperCase();
+		if (displayPart.length > 1) return uiText(displayPart.toLowerCase());
+	}
+	return options.capitalize || hasWebUi() ? displayPart.charAt(0).toUpperCase() + displayPart.slice(1) : displayPart;
 }
 
 export function formatKeyText(key: string, options: KeyTextFormatOptions = {}): string {
@@ -40,9 +45,9 @@ export function keyDisplayText(keybinding: Keybinding): string {
 }
 
 export function keyHint(keybinding: Keybinding, description: string): string {
-	return theme.fg("dim", keyText(keybinding)) + theme.fg("muted", ` ${description}`);
+	return theme.fg("dim", keyText(keybinding)) + theme.fg("muted", ` ${uiText(description)}`);
 }
 
 export function rawKeyHint(key: string, description: string): string {
-	return theme.fg("dim", formatKeyText(key)) + theme.fg("muted", ` ${description}`);
+	return theme.fg("dim", formatKeyText(key)) + theme.fg("muted", ` ${uiText(description)}`);
 }

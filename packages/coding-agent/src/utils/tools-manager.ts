@@ -7,6 +7,7 @@ import { pipeline } from "stream/promises";
 import { getBinDir, VERSION } from "../config.ts";
 import { fetchWithRetry } from "./management-http.ts";
 import { getPiUserAgent } from "./pi-user-agent.ts";
+import { uiText } from "./ui-text.ts";
 
 const NETWORK_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
@@ -347,8 +348,17 @@ export async function ensureTool(
 	const config = TOOLS[tool];
 	if (!config) return undefined;
 
+	// The web view can be opened after startup. Format stored notices in the active display language.
+	const report = (type: ToolStatus["type"], format: () => string) =>
+		onStatus?.({
+			type,
+			get message() {
+				return format();
+			},
+		});
+
 	if (isOfflineModeEnabled()) {
-		onStatus?.({ type: "warning", message: `${config.name} not found. Offline mode enabled, skipping download.` });
+		report("warning", () => uiText`${config.name} not found. Offline mode enabled, skipping download.`);
 		return undefined;
 	}
 
@@ -356,25 +366,26 @@ export async function ensureTool(
 	// Users must install via pkg.
 	if (platform() === "android") {
 		const pkgName = TERMUX_PACKAGES[tool] ?? tool;
-		onStatus?.({ type: "warning", message: `${config.name} not found. Install with: pkg install ${pkgName}` });
+		report("warning", () => uiText`${config.name} not found. Install with: pkg install ${pkgName}`);
 		return undefined;
 	}
 
 	// Prebuilt downloads only exist for the targets mapped in getReleaseTarget.
 	if (!getReleaseTarget(platform(), arch())) {
-		onStatus?.({
-			type: "warning",
-			message: `${config.name} not found. Automatic download is not supported on ${platform()}/${arch()}. Install ${config.name} with your system package manager.`,
-		});
+		report(
+			"warning",
+			() =>
+				uiText`${config.name} not found. Automatic download is not supported on ${platform()}/${arch()}. Install ${config.name} with your system package manager.`,
+		);
 		return undefined;
 	}
 
 	// Tool not found - download it
-	onStatus?.({ type: "info", message: `${config.name} not found. Downloading...` });
+	report("info", () => uiText`${config.name} not found. Downloading...`);
 
 	try {
 		const path = await downloadTool(tool);
-		onStatus?.({ type: "info", message: `${config.name} installed to ${path}` });
+		report("info", () => uiText`${config.name} installed to ${path}`);
 		return path;
 	} catch (e) {
 		// Include the error cause chain: fetch failures surface as a bare
@@ -389,10 +400,10 @@ export async function ensureTool(
 		) {
 			if (!messages.includes(current.message)) messages.push(current.message);
 		}
-		onStatus?.({
-			type: "warning",
-			message: `Failed to download ${config.name}: ${messages.length > 0 ? messages.join(": ") : String(e)}`,
-		});
+		report(
+			"warning",
+			() => uiText`Failed to download ${config.name}: ${messages.length > 0 ? messages.join(": ") : String(e)}`,
+		);
 		return undefined;
 	}
 }

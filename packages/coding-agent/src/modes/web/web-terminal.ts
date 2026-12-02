@@ -1,15 +1,15 @@
 import { ProcessTerminal, type Terminal } from "@earendil-works/pi-tui";
+import { type InteractiveLocale, withInteractiveLocale } from "../../utils/ui-text.ts";
 import type { WebView } from "./server.ts";
+import type { WebSessionView } from "./session-view.ts";
 
 /** One input handler and one renderer, also while a startup dialog owns the terminal. */
 export class WebTerminal implements Terminal {
 	private readonly local: Terminal | undefined;
 	private input?: (data: string) => void;
-	private resized?: () => void;
-	private width = 110;
-	private height = 34;
 	private opened?: Promise<WebView>;
-	title = "StellarRealm";
+	readonly locale: InteractiveLocale = {};
+	session?: WebSessionView;
 	present?: Terminal["present"];
 
 	constructor(local = Boolean(process.stdin.isTTY && process.stdout.isTTY)) {
@@ -18,7 +18,12 @@ export class WebTerminal implements Terminal {
 
 	async open(port: number): Promise<string> {
 		this.opened ??= import("./server.ts")
-			.then(({ serveWebTerminal }) => serveWebTerminal(this, port))
+			.then(async ({ serveWebTerminal }) => {
+				const { messages } = await import("./zh-cn.ts");
+				const view = await serveWebTerminal(this, port);
+				this.locale.messages = messages;
+				return view;
+			})
 			.catch((error: unknown) => {
 				this.opened = undefined;
 				throw error;
@@ -33,13 +38,12 @@ export class WebTerminal implements Terminal {
 	}
 
 	start(input: (data: string) => void, resized: () => void): void {
-		this.input = input;
-		this.resized = resized;
-		this.local?.start(input, resized);
+		// Terminal and HTTP events can originate outside the async context that created this session.
+		this.input = (data) => withInteractiveLocale(this.locale, () => input(data));
+		this.local?.start(this.input, () => withInteractiveLocale(this.locale, resized));
 	}
 	stop(): void {
 		this.input = undefined;
-		this.resized = undefined;
 		this.local?.stop();
 	}
 	receive(keys: readonly string[]): boolean {
@@ -47,17 +51,11 @@ export class WebTerminal implements Terminal {
 		for (const key of keys) this.input?.(key);
 		return true;
 	}
-	resize(columns: number, rows: number): void {
-		if (this.local || (this.width === columns && this.height === rows)) return;
-		this.width = columns;
-		this.height = rows;
-		this.resized?.();
-	}
 	get columns(): number {
-		return this.local?.columns ?? this.width;
+		return this.local?.columns ?? 110;
 	}
 	get rows(): number {
-		return this.local?.rows ?? this.height;
+		return this.local?.rows ?? 34;
 	}
 	get kittyProtocolActive(): boolean {
 		return this.local?.kittyProtocolActive ?? false;
@@ -90,7 +88,6 @@ export class WebTerminal implements Terminal {
 		this.local?.clearScreen();
 	}
 	setTitle(title: string): void {
-		this.title = title;
 		this.local?.setTitle(title);
 	}
 	setProgress(active: boolean): void {

@@ -275,6 +275,18 @@ export class SelectList implements Component {
 		}
 	}
 
+	getChoices(): readonly SelectItem[] {
+		return this.filteredItems;
+	}
+
+	choose(value: string): void {
+		const index = this.filteredItems.findIndex((item) => item.value === value);
+		if (index < 0) return;
+		this.setSelectedIndex(index);
+		this.notifySelectionChange();
+		this.onSelect?.(this.filteredItems[index]!);
+	}
+
 	getSelectedItem(): SelectItem | null {
 		const item = this.filteredItems[this.selectedIndex];
 		return item || null;

@@ -24,6 +24,7 @@ export class ExtensionSelectorComponent extends Container {
 	private onCancelCallback: () => void;
 	private titleText: Text;
 	private baseTitle: string;
+	readonly description: string;
 	private countdown: CountdownTimer | undefined;
 	private onToggleToolsExpanded: (() => void) | undefined;
 
@@ -41,6 +42,7 @@ export class ExtensionSelectorComponent extends Container {
 		this.onCancelCallback = onCancel;
 		this.onToggleToolsExpanded = opts?.onToggleToolsExpanded;
 		this.baseTitle = title;
+		this.description = [title, opts?.description].filter(Boolean).join("\n");
 
 		this.addChild(new DynamicBorder());
 		this.addChild(new Spacer(1));
@@ -127,5 +129,13 @@ export class ExtensionSelectorComponent extends Container {
 
 	dispose(): void {
 		this.countdown?.dispose();
+	}
+
+	getChoices() {
+		return this.options.map((option) => ({ value: option, label: option }));
+	}
+
+	choose(value: string): void {
+		if (this.options.includes(value)) this.onSelectCallback(value);
 	}
 }

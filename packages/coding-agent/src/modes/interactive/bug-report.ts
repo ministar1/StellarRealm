@@ -16,6 +16,7 @@ import { clearCrashLog, readCrashLog } from "../../core/crash-log.ts";
 import type { KeybindingsManager } from "../../core/keybindings.ts";
 import { getRadiusGatewayUrl, RADIUS_PROVIDER_ID } from "../../core/radius.ts";
 import { serializeSessionBranch } from "../../core/session-export.ts";
+import { uiText } from "../../utils/ui-text.ts";
 import { BorderedLoader } from "./components/bordered-loader.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
@@ -50,11 +51,11 @@ const TRANSCRIPT_NOTE =
 export async function reportBug(context: BugReportContext, initialHint?: string): Promise<void> {
 	const options = await promptForOptions(context, initialHint);
 	if (!options) {
-		context.showStatus("Bug report cancelled");
+		context.showStatus(uiText("Bug report cancelled"));
 		return;
 	}
 	if (options.delivery === "upload" && process.env.PI_OFFLINE) {
-		context.showError("Uploading bug reports requires online mode. Use Export as Zip instead.");
+		context.showError(uiText("Uploading bug reports requires online mode. Use Export as Zip instead."));
 		return;
 	}
 
@@ -62,19 +63,19 @@ export async function reportBug(context: BugReportContext, initialHint?: string)
 	if (options.includeSummary) {
 		const loader = showLoader(
 			context,
-			`Writing summary with ${context.session.model?.name ?? "the current model"}...`,
+			uiText`Writing summary with ${context.session.model?.name ?? uiText("the current model")}...`,
 		);
 		try {
 			summary = await context.session.summarizeForBugReport({ hint: options.hint, signal: loader.signal });
 		} catch (error: unknown) {
 			restoreEditor(context, loader);
-			if (loader.signal.aborted) context.showStatus("Bug report cancelled");
-			else context.showError(`Failed to write bug report summary: ${errorMessage(error)}`);
+			if (loader.signal.aborted) context.showStatus(uiText("Bug report cancelled"));
+			else context.showError(uiText`Failed to write bug report summary: ${errorMessage(error)}`);
 			return;
 		}
 		restoreEditor(context, loader);
 		if (loader.signal.aborted) {
-			context.showStatus("Bug report cancelled");
+			context.showStatus(uiText("Bug report cancelled"));
 			return;
 		}
 	}
@@ -83,7 +84,7 @@ export async function reportBug(context: BugReportContext, initialHint?: string)
 	try {
 		bundle = buildBundle(context.session, options, summary);
 	} catch (error: unknown) {
-		context.showError(`Failed to build bug report: ${errorMessage(error)}`);
+		context.showError(uiText`Failed to build bug report: ${errorMessage(error)}`);
 		return;
 	}
 
@@ -92,12 +93,12 @@ export async function reportBug(context: BugReportContext, initialHint?: string)
 		if (failure === undefined) return;
 		const fallback = await choose(
 			context,
-			"Upload failed",
-			["Export as Zip", "Cancel"],
-			`${failure}\n\nExport the report as a zip archive instead?`,
+			uiText("Upload failed"),
+			[uiText("Export as Zip"), uiText("Cancel")],
+			uiText`${failure}\n\nExport the report as a zip archive instead?`,
 		);
-		if (fallback !== "Export as Zip") {
-			context.showStatus("Bug report cancelled");
+		if (fallback !== uiText("Export as Zip")) {
+			context.showStatus(uiText("Bug report cancelled"));
 			return;
 		}
 	}
@@ -108,41 +109,46 @@ async function promptForOptions(
 	context: BugReportContext,
 	initialHint: string | undefined,
 ): Promise<BugReportOptions | undefined> {
-	const hint = await input(context, "Report a bug", `${DISCLAIMER}\n\nWhat went wrong? (optional)`, initialHint);
+	const hint = await input(
+		context,
+		uiText("Report a bug"),
+		uiText`${uiText(DISCLAIMER)}\n\nWhat went wrong? (optional)`,
+		initialHint,
+	);
 	if (hint === null) return undefined;
 	const transcript = await choose(
 		context,
-		"Include the session transcript?",
-		["Yes, include the transcript", "No"],
-		TRANSCRIPT_NOTE,
+		uiText("Include the session transcript?"),
+		[uiText("Yes, include the transcript"), uiText("No")],
+		uiText(TRANSCRIPT_NOTE),
 	);
 	if (!transcript) return undefined;
-	const includeSession = transcript !== "No";
+	const includeSession = transcript !== uiText("No");
 	let includeSummary = false;
 	if (!includeSession) {
 		const model = context.session.model;
 		const summary = await choose(
 			context,
-			`Attach a summary written by ${model?.name ?? "the current model"} instead?`,
-			["Yes, generate a summary", "No"],
-			`The transcript is sent to ${model?.provider ?? "your provider"} with your credentials and tokens. Only the generated summary is attached; the transcript stays on your machine.`,
+			uiText`Attach a summary written by ${model?.name ?? uiText("the current model")} instead?`,
+			[uiText("Yes, generate a summary"), uiText("No")],
+			uiText`The transcript is sent to ${model?.provider ?? uiText("your provider")} with your credentials and tokens. Only the generated summary is attached; the transcript stays on your machine.`,
 		);
 		if (!summary) return undefined;
-		includeSummary = summary !== "No";
+		includeSummary = summary !== uiText("No");
 	}
 	const description = hint.trim();
 	const delivery = await choose(
 		context,
-		"Bug report",
-		["Upload Report", "Export as Zip", "Cancel"],
-		`Description: ${description || "none"}\nTranscript: ${includeSession ? "included" : "not included"}\nSummary: ${includeSummary ? `written by ${context.session.model?.name ?? "the current model"}` : "none"}\n\nUpload sends the report to ${new URL(getRadiusGatewayUrl()).host}. Export writes a zip archive to the current directory instead.`,
+		uiText("Bug report"),
+		[uiText("Upload Report"), uiText("Export as Zip"), uiText("Cancel")],
+		uiText`Description: ${description || uiText("none")}\nTranscript: ${includeSession ? uiText("included") : uiText("not included")}\nSummary: ${includeSummary ? uiText`written by ${context.session.model?.name ?? uiText("the current model")}` : uiText("none")}\n\nUpload sends the report to ${new URL(getRadiusGatewayUrl()).host}. Export writes a zip archive to the current directory instead.`,
 	);
-	if (!delivery || delivery === "Cancel") return undefined;
+	if (!delivery || delivery === uiText("Cancel")) return undefined;
 	return {
 		hint: description || undefined,
 		includeSession,
 		includeSummary,
-		delivery: delivery === "Upload Report" ? "upload" : "zip",
+		delivery: delivery === uiText("Upload Report") ? "upload" : "zip",
 	};
 }
 
@@ -175,7 +181,7 @@ function buildBundle(session: AgentSession, options: BugReportOptions, summary: 
 }
 
 async function upload(context: BugReportContext, bundle: BugReportBundle): Promise<string | undefined> {
-	const loader = showLoader(context, "Uploading bug report...");
+	const loader = showLoader(context, uiText("Uploading bug report..."));
 	try {
 		const provider = context.session.modelRuntime.getProvider(RADIUS_PROVIDER_ID);
 		const token = provider
@@ -186,12 +192,12 @@ async function upload(context: BugReportContext, bundle: BugReportBundle): Promi
 		const result = await uploadBugReport(bundle, { token, signal: loader.signal });
 		restoreEditor(context, loader);
 		recordInSession(context.session, bundle, { delivery: "upload" });
-		context.showStatus(`Bug report uploaded. Report ID: ${result.id}`);
+		context.showStatus(uiText`Bug report uploaded. Report ID: ${result.id}`);
 		return undefined;
 	} catch (error: unknown) {
 		restoreEditor(context, loader);
 		if (loader.signal.aborted) {
-			context.showStatus("Bug report cancelled");
+			context.showStatus(uiText("Bug report cancelled"));
 			return undefined;
 		}
 		return errorMessage(error);
@@ -203,11 +209,11 @@ async function exportZip(context: BugReportContext, bundle: BugReportBundle): Pr
 	try {
 		await writeBugReportArchive(bundle, archivePath);
 	} catch (error: unknown) {
-		context.showError(`Failed to write bug report: ${errorMessage(error)}`);
+		context.showError(uiText`Failed to write bug report: ${errorMessage(error)}`);
 		return;
 	}
 	recordInSession(context.session, bundle, { delivery: "zip", path: archivePath });
-	context.showStatus(`Bug report exported to: ${archivePath}\nReport ID: ${bundle.metadata.id}`);
+	context.showStatus(uiText`Bug report exported to: ${archivePath}\nReport ID: ${bundle.metadata.id}`);
 }
 
 function recordInSession(
@@ -294,5 +300,5 @@ function restoreEditor(context: BugReportContext, component: Overlay): void {
 }
 
 function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : "Unknown error";
+	return error instanceof Error ? error.message : uiText("Unknown error");
 }
