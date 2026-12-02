@@ -4,7 +4,7 @@ export const DEFAULT_MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 
 export type McpTransportMessageListener = (message: JsonRpcMessage) => void;
 export type McpTransportErrorListener = (error: Error) => void;
-export type McpTransportCloseListener = () => void;
+export type McpTransportCloseListener = (reason?: Error) => void;
 
 export interface McpTransportSendOptions {
 	/**
@@ -68,9 +68,9 @@ export abstract class TransportEvents {
 		for (const listener of this.errorListeners) listener(normalized);
 	}
 
-	protected emitClose(): void {
+	protected emitClose(reason?: Error): void {
 		if (this.closeEmitted) return;
 		this.closeEmitted = true;
-		for (const listener of this.closeListeners) listener();
+		for (const listener of this.closeListeners) listener(reason);
 	}
 }
