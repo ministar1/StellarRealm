@@ -9,3 +9,7 @@
 一次纯文档提交触发构建时，测试和 SDK 示例引用的 4 个模型 ID 已从实时目录移除，导致类型检查和会话测试失败。
 
 主 CI 用 `npm run build:ci` 下载指定快照，校验 SHA-256 后再离线构建。快照版本记录在根目录的 `package.json` 中，独立的 `Check Model Catalog` 工作流继续检查实时目录。更新 CI 快照时，先运行 `npm run build:ci`、`npm run check` 和受影响的 AI 与会话测试。
+
+## p2 的 WebSocket 客户端收到异常关闭码 1006
+
+客户端发送超过 1 MiB 的帧时，`ws` 会先发起关闭握手，再触发 `error`。p2 在回调里立即调用 `terminate()`，可能丢弃携带 1009 的关闭帧，在 Windows 上复现了这个时序。p2 现沿用 Chord 的处理方式，让处于 `CLOSING` 状态的连接完成握手。验证用例在 `apps/p2/test/p2/socket-limits.test.ts` 和 `packages/chord/test/node/http/upgrades.test.ts`。
