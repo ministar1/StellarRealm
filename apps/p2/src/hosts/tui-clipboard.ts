@@ -126,7 +126,7 @@ export function openBrowser(target: string, platform: string = osPlatform()): vo
 		platform === "darwin"
 			? ["open", [target]]
 			: platform === "win32"
-				? ["rundll32", ["url.dll,FileProtocolHandler", target]]
+				? ["rundll32.exe", ["url.dll,FileProtocolHandler", target]]
 				: ["xdg-open", [target]];
 	spawn(command, args, { stdio: "ignore", detached: true })
 		.on("error", () => {})

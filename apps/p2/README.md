@@ -22,6 +22,9 @@ npm start
 
 Open http://127.0.0.1:8788 and paste the sign-in token the server prints at startup (`p2: sign-in token (…): <token>`).
 `PORT` changes the port; `P2_DATA_DIR` changes the default data directory `~/.pi/p2`.
+For a desktop shortcut, run `npm run setup:web` from the repository root and answer `y`. Opening the shortcut reuses
+a running p2 or starts one in a terminal that shows the sign-in token, then opens your browser. Run setup again
+after moving the checkout or changing Node. Set `PORT` during setup to save it with the shortcut.
 `P2_FAKE=1 npm start` uses a fake provider for demos, but tools still act on real files.
 See [development notes](docs/p2-notes.md) for dev mode, architecture and testing.
 Code mode scripts can orchestrate one-shot agents (`tools.agent`); [docs/workflows.md](docs/workflows.md) has workflow

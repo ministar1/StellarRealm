@@ -42,6 +42,18 @@ npm run hydrate:model-data
 
 macOS 和 Linux 使用与 Windows 相同的 npm 安装和模型准备命令，在目标项目目录调用源码目录中的 `pi-test.sh`。使用 Nix 时，在本地源码目录运行 `nix build .` 或 `nix run .`。离线构建读取 `nix/model-catalog.json` 固定的模型目录版本。
 
+### 网页版桌面快捷方式
+
+在要使用网页版的电脑上安装依赖并准备好模型数据，然后从仓库根目录运行以下命令。
+
+```sh
+npm run setup:web
+```
+
+输入 `y` 会在当前用户的桌面创建「StellarRealm 网页版」，按回车跳过。双击快捷方式会打开默认浏览器，首次启动的终端会显示登录令牌。服务已在运行时会直接打开已有实例。默认端口是 `8788`，在设置时指定 `PORT` 可把该端口保存到快捷方式。
+
+支持 Windows、macOS、Linux 图形桌面，以及启用 Windows 互操作的 WSL。移动仓库或更换 Node 后，重新运行设置即可更新入口。已选定创建时可直接运行 `npm run setup:web -- --create-shortcut`。通过 SSH 或在无桌面的环境中，可以运行 `npm --prefix apps/p2 start`。详见 [p2 的启动和登录说明](apps/p2/README.md#run)。
+
 ## 主要包
 
 | 工作区包 | 用途 |

@@ -1068,12 +1068,14 @@ const PROTOCOL_ERROR_LOG_MS = 60_000;
 /** How long a signalled server may take to close before it exits anyway (below `scripts/dev.mjs`'s 10 s SIGKILL). */
 const CLOSE_DEADLINE_MS = 8000;
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Run the foreground server, including its sign-in token and graceful shutdown. */
+export async function runServerCli(onReady?: (origin: string) => void): Promise<void> {
 	// Provider logins and server plugins (e.g. the Radius gateway) fetch in this process too.
 	configureFetch();
 	const server = await startServer();
 	const local = new URL(`http://127.0.0.1:${server.port}`);
 	console.log(`p2: ${local.origin} (data ${server.dataDir})`);
+	onReady?.(local.origin);
 	// A browser on this machine signs in once per profile by pasting this one-time token into the sign-in page (ten
 	// minutes; later ones: npm run owner-link). It is redacted from the server's log buffer; only the terminal shows it.
 	await mintOwnerLink(local, server.dataDir, local).then(
@@ -1100,4 +1102,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
 		void server.close().finally(() => process.exit(0));
 	};
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => stop(signal));
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	await runServerCli();
 }
