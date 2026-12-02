@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
-import { isWSL } from "../src/hosts/tui-wsl.ts";
+import { isWSL } from "../../../packages/coding-agent/src/utils/wsl.ts";
 
 const name = "StellarRealm 网页版";
 const description = "启动或打开本机的 StellarRealm 网页版";

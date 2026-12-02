@@ -106,6 +106,12 @@ export interface Terminal {
 
 	// Write output to terminal
 	write(data: string): void;
+	/** An attached graphical client can display the same composed frame as the terminal. */
+	present?(
+		lines: readonly string[],
+		mode: "regular" | "fullscreen",
+		cursor: { row: number; col: number } | null,
+	): void;
 
 	// Get terminal dimensions
 	get columns(): number;

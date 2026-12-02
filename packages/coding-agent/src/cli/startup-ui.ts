@@ -3,6 +3,7 @@ import {
 	ProcessTerminal,
 	setCapabilityOverrides,
 	setKeybindings,
+	type Terminal,
 	type TUI,
 	TuiMainScreen,
 } from "@earendil-works/pi-tui";
@@ -86,14 +87,18 @@ async function loadStartupThemes(settingsManager: SettingsManager): Promise<Them
 	return loadThemes(resolvedPaths.themes);
 }
 
-export async function createStartupTui(settingsManager: SettingsManager): Promise<TUI> {
+export async function createStartupTui(settingsManager: SettingsManager, terminal?: Terminal): Promise<TUI> {
 	setCapabilityOverrides(settingsManager.getTerminalCapabilityOverrides());
 	setRegisteredThemes(await loadStartupThemes(settingsManager));
 	// The system theme starts in grayscale until the terminal reports its colors.
 	markTerminalColorsPending();
 	initTheme(resolveThemeSetting(settingsManager.getThemeSetting(), getTerminalTheme()));
 	setKeybindings(KeybindingsManager.create());
-	const ui: TUI = new TuiMainScreen(new ProcessTerminal(), settingsManager.getShowHardwareCursor(), getAgentDir());
+	const ui: TUI = new TuiMainScreen(
+		terminal ?? new ProcessTerminal(),
+		settingsManager.getShowHardwareCursor(),
+		getAgentDir(),
+	);
 	ui.setClearOnShrink(settingsManager.getClearOnShrink());
 	return ui;
 }
@@ -172,8 +177,9 @@ export async function showStartupSelector<T>(
 	title: string,
 	options: Array<{ label: string; value: T }>,
 	blockedKind: BlockedStatus["kind"] = "question",
+	terminal?: Terminal,
 ): Promise<T | undefined> {
-	const ui = await createStartupTui(settingsManager);
+	const ui = await createStartupTui(settingsManager, terminal);
 	return new Promise((resolve) => {
 		let settled = false;
 		const finish = async (result: T | undefined) => {
@@ -199,8 +205,8 @@ export async function showStartupSelector<T>(
 }
 
 /** Show the first-time setup dialog and persist the result */
-export async function showFirstTimeSetup(settingsManager: SettingsManager): Promise<void> {
-	const ui = await createStartupTui(settingsManager);
+export async function showFirstTimeSetup(settingsManager: SettingsManager, terminal?: Terminal): Promise<void> {
+	const ui = await createStartupTui(settingsManager, terminal);
 	return new Promise((resolve) => {
 		let settled = false;
 		const finish = async (result: FirstTimeSetupResult | undefined) => {
@@ -231,8 +237,9 @@ export async function showStartupInput(
 	title: string,
 	placeholder?: string,
 	blockedKind: BlockedStatus["kind"] = "question",
+	terminal?: Terminal,
 ): Promise<string | undefined> {
-	const ui = await createStartupTui(settingsManager);
+	const ui = await createStartupTui(settingsManager, terminal);
 	return new Promise((resolve) => {
 		let settled = false;
 		const finish = async (result: string | undefined) => {

@@ -44,15 +44,17 @@ macOS 和 Linux 使用与 Windows 相同的 npm 安装和模型准备命令，�
 
 ### 网页版桌面快捷方式
 
+在目标项目中运行 `sr --web`，或在已运行的 `sr` 中输入 `/web`，即可从浏览器操作同一个会话。模型、凭证、历史、项目指令和工具确认都由这个 `sr` 进程管理。关闭网页后仍可回到终端继续。
+
 在要使用网页版的电脑上安装依赖并准备好模型数据，然后从仓库根目录运行以下命令。
 
 ```sh
 npm run setup:web
 ```
 
-输入 `y` 会在当前用户的桌面创建「StellarRealm 网页版」，按回车跳过。双击快捷方式会打开默认浏览器，首次启动的终端会显示登录令牌。服务已在运行时会直接打开已有实例。默认端口是 `8788`，在设置时指定 `PORT` 可把该端口保存到快捷方式。
+输入 `y` 会在当前用户的桌面创建「StellarRealm 网页版」，按回车跳过。双击快捷方式会打开默认浏览器，终端会显示本次会话的私有链接。服务已在运行时会直接打开已有实例。默认端口是 `8788`，在设置时指定 `PORT` 可把该端口保存到快捷方式。
 
-支持 Windows、macOS、Linux 图形桌面，以及启用 Windows 互操作的 WSL。移动仓库或更换 Node 后，重新运行设置即可更新入口。已选定创建时可直接运行 `npm run setup:web -- --create-shortcut`。通过 SSH 或在无桌面的环境中，可以运行 `npm --prefix apps/p2 start`。详见 [p2 的启动和登录说明](apps/p2/README.md#run)。
+支持 Windows、macOS、Linux 图形桌面，以及启用 Windows 互操作的 WSL。移动仓库或更换 Node 后，重新运行设置即可更新入口。已选定创建时可直接运行 `npm run setup:web -- --create-shortcut`。源码入口也支持 `npm --prefix apps/p2 start -- --project <项目路径>`。详见[网页版启动与旧数据说明](apps/p2/README.md)。
 
 ## 主要包
 

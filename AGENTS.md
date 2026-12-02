@@ -9,7 +9,7 @@
 本项目基于 pi 独立维护个人 coding agent，不向上游提交 PR，也不合并上游更新。
 
 - **插件**：工具、斜杠命令和事件处理优先通过 pi 的扩展接口实现，默认启用的插件可随应用发布。
-- **应用代码**：界面、项目选择、改动预览和分发由应用层负责。通过 SDK 创建会话时，使用目标项目目录作为 `cwd`。
+- **应用代码**：网页是同一 sr 会话的前端。界面、项目选择、改动预览和分发由应用层负责。通过 SDK 创建会话时，使用目标项目目录作为 `cwd`。
 - **核心源码**：需要改变底层行为，或直接修改更易维护时，改动对应模块即可。
 
 ## 开发约定
@@ -29,7 +29,7 @@
 - 单文件测试从对应包目录运行：Vitest 用 `node "$(git rev-parse --show-toplevel)/node_modules/vitest/dist/cli.js" --run test/specific.test.ts`，`packages/tui` 用 `node --test test/specific.test.ts`。
 - 全量回归用根目录的 `./test.sh`，它隔离用户目录和凭据，覆盖脚本测试及 `packages/*`。`packages/coding-agent/test/suite/` 使用 `test/suite/harness.ts` 和 faux 提供方。
 - 依赖 `dist/` 的测试或基准先运行 `npm run build`，包括 Chord 和 Durable 的完整套件。
-- `apps/p2`、`apps/p3` 在各自目录运行 `npm run check` 和相关测试。p2 的 TUI 测试需要 Node 26，浏览器测试需要 `CHROMIUM_BIN`。
+- 网页启动器和 p3 在各自目录运行 `npm run check` 和相关测试。
 - 所有的单元测试与断言**必须遵循最小原则**，尽可能少地添加单元测试与断言。仅允许当开发中频繁遇到同一个问题时，考虑添加一至二条相关的单元测试与断言。
 
 ## 依赖
@@ -50,8 +50,7 @@
 | 工作范围 | 文档入口 |
 | --- | --- |
 | Chord 开发 | [设计](packages/chord/docs/design.md)、[切片映射](packages/chord/docs/slices.md)及当前切片规范 |
-| p2 插件 | [插件实践](apps/p2/docs/plugin-practices.md) |
-| p2 网页界面 | [界面指南](.pi/skills/p2-ui.md) |
+| sr 网页前端 | [启动与会话说明](apps/p2/README.md) |
 | p3 开发 | [p3 文档入口](apps/p3/docs/README.md) |
 | pi 交互模式测试 | [交互测试指南](.pi/skills/interactive-testing.md) |
 | 发布 | [发布指南](.pi/skills/release.md)，按本项目的包名和发布目标使用 |

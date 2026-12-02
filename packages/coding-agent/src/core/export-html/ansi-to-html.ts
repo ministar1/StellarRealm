@@ -77,6 +77,7 @@ interface TextStyle {
 	dim: boolean;
 	italic: boolean;
 	underline: boolean;
+	inverse: boolean;
 }
 
 function createEmptyStyle(): TextStyle {
@@ -87,13 +88,16 @@ function createEmptyStyle(): TextStyle {
 		dim: false,
 		italic: false,
 		underline: false,
+		inverse: false,
 	};
 }
 
 function styleToInlineCSS(style: TextStyle): string {
 	const parts: string[] = [];
-	if (style.fg) parts.push(`color:${style.fg}`);
-	if (style.bg) parts.push(`background-color:${style.bg}`);
+	const fg = style.inverse ? (style.bg ?? "var(--terminal-bg, Canvas)") : style.fg;
+	const bg = style.inverse ? (style.fg ?? "var(--terminal-fg, CanvasText)") : style.bg;
+	if (fg) parts.push(`color:${fg}`);
+	if (bg) parts.push(`background-color:${bg}`);
 	if (style.bold) parts.push("font-weight:bold");
 	if (style.dim) parts.push("opacity:0.6");
 	if (style.italic) parts.push("font-style:italic");
@@ -102,7 +106,15 @@ function styleToInlineCSS(style: TextStyle): string {
 }
 
 function hasStyle(style: TextStyle): boolean {
-	return style.fg !== null || style.bg !== null || style.bold || style.dim || style.italic || style.underline;
+	return (
+		style.fg !== null ||
+		style.bg !== null ||
+		style.bold ||
+		style.dim ||
+		style.italic ||
+		style.underline ||
+		style.inverse
+	);
 }
 
 /**
@@ -121,6 +133,7 @@ function applySgrCode(params: number[], style: TextStyle): void {
 			style.dim = false;
 			style.italic = false;
 			style.underline = false;
+			style.inverse = false;
 		} else if (code === 1) {
 			style.bold = true;
 		} else if (code === 2) {
@@ -133,6 +146,8 @@ function applySgrCode(params: number[], style: TextStyle): void {
 			// Reset bold/dim
 			style.bold = false;
 			style.dim = false;
+		} else if (code === 7 || code === 27) {
+			style.inverse = code === 7;
 		} else if (code === 23) {
 			style.italic = false;
 		} else if (code === 24) {

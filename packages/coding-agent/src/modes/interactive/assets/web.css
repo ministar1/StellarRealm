@@ -1,0 +1,143 @@
+:root {
+	color-scheme: dark;
+	--terminal-bg: #141619;
+	--terminal-fg: #e0dfd9;
+	--line: 22px;
+	font:
+		15px / 1.45 "Inter",
+		"Segoe UI",
+		system-ui,
+		sans-serif;
+	color: var(--terminal-fg);
+	background: var(--terminal-bg);
+}
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	height: 100dvh;
+	display: flex;
+	flex-direction: column;
+}
+[hidden] {
+	display: none !important;
+}
+header,
+footer {
+	display: flex;
+	align-items: center;
+	gap: 22px;
+	padding: 0 24px;
+	background: #1b1e22;
+}
+header {
+	min-height: 54px;
+	border-bottom: 1px solid #34373b;
+}
+header strong {
+	font-size: 18px;
+	letter-spacing: -0.04em;
+}
+#title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #b3b6bb;
+}
+#status {
+	margin-left: auto;
+	white-space: nowrap;
+	color: #b8cdb9;
+	font-size: 13px;
+}
+main {
+	min-height: 0;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	position: relative;
+}
+#viewport {
+	padding: 12px 20px;
+	flex: 1;
+	overflow: auto;
+	scrollbar-color: #4c5158 transparent;
+}
+#terminal {
+	position: relative;
+	width: max-content;
+	min-width: 1ch;
+	font:
+		15px / var(--line) "IBM Plex Mono",
+		Consolas,
+		monospace;
+}
+#screen {
+	white-space: pre;
+	tab-size: 4;
+}
+.ansi-line {
+	min-height: var(--line);
+}
+a {
+	color: #a2c5ef;
+}
+#cursor {
+	position: absolute;
+	background: var(--terminal-fg);
+	opacity: 0.55;
+	width: 1ch;
+	height: var(--line);
+	pointer-events: none;
+}
+#input {
+	position: absolute;
+	left: 20px;
+	bottom: 45px;
+	padding: 0;
+	border: 0;
+	width: 1px;
+	height: 1em;
+	opacity: 0;
+}
+footer {
+	min-height: 34px;
+	font-size: 12px;
+	color: #a6aaae;
+	border-top: 1px solid #34373b;
+}
+kbd {
+	color: #d4d5d4;
+	font:
+		12px Consolas,
+		monospace;
+}
+#connect {
+	width: min(440px, 90vw);
+	margin: auto;
+}
+#connect label {
+	display: block;
+	font-size: 24px;
+	font-weight: 600;
+}
+#connect p {
+	color: #b3b6bb;
+}
+#connect input,
+#connect button {
+	font: inherit;
+	border: 1px solid #555b63;
+	border-radius: 5px;
+	padding: 9px 12px;
+}
+#connect input {
+	width: 75%;
+	background: #202328;
+}
+#connect button {
+	cursor: pointer;
+	background: #d4e6d5;
+	color: #19231a;
+}
