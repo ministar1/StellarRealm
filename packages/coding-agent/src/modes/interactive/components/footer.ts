@@ -249,7 +249,7 @@ export class FooterComponent implements Component {
 			["上下文占用", context],
 			["工具调用", `${toolCalls} 次`],
 			["首字时间", latency],
-			["输出速度", theme.fg("accent", uiText`${formatResponseSpeed(latestResponse)} tok/s`)],
+			["输出速度", theme.fg("accent", `${formatResponseSpeed(latestResponse)} tps`)],
 		];
 		if (model && this.footerData.getAvailableProviderCount() > 1) fields.push(["提供方", model.provider]);
 		const routed = this.session.routedModel;

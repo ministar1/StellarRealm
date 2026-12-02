@@ -374,7 +374,6 @@ export const messages: Readonly<Record<string, string>> = {
 	"[{0}] renderer failed: {1}": "[{0}] 渲染失败：{1}",
 	"pi has joined Earendil": "上游项目已加入 Earendil",
 	"Read the blog post:": "阅读博文：",
-	"{0} tok/s": "{0} 词元/秒",
 	"no-model": "未选择模型",
 	"{0} • thinking off": "{0} • 推理已关闭",
 	" ({0} to expand)": "（按 {0} 展开）",

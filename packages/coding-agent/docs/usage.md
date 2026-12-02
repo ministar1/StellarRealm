@@ -22,7 +22,7 @@ To include files or images:
 
 Pi shows each tool call and result while it works. Press `Ctrl+O` to expand or collapse tool output. Press `Ctrl+T` to show or hide thinking blocks.
 
-The startup header lists the instructions and resources Pi loaded. The editor border indicates the current thinking level. The fullscreen status panel stays visible with `quietStartup` enabled. After each model response it shows the time to first token and the average output rate in `tok/s`, measured from the first token to the end of that response. An em dash (—) marks unavailable measurements.
+The startup header lists the instructions and resources Pi loaded. The editor border indicates the current thinking level. The fullscreen status panel stays visible with `quietStartup` enabled. After each model response it shows the time to first token and the average output rate in `tps`, measured from the first token to the end of that response. An em dash (—) marks unavailable measurements.
 
 Pi does not ask before every tool call. Review commands and changed files, and use a sandbox for untrusted or unattended work. See [Security](security.md).
 
