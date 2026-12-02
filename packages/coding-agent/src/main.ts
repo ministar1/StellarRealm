@@ -7,7 +7,7 @@
 
 import { createInterface } from "node:readline";
 import { type ImageContent, modelsAreEqual } from "@earendil-works/pi-ai";
-import { setCapabilityOverrides, takeProgramResumeToken } from "@earendil-works/pi-tui";
+import { setCapabilityOverrides, type Terminal, takeProgramResumeToken } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { applyAgentDirArg } from "./cli/agent-dir-arg.ts";
 import { type Args, type Mode, normalizeSessionName, parseArgs, printHelp } from "./cli/args.ts";
@@ -73,7 +73,9 @@ import { writeDiagnosticsToStderr } from "./modes/diagnostics-stderr.ts";
 import { InteractiveMode, runPrintMode, runRpcMode } from "./modes/index.ts";
 import { initTheme, setThemeJsonValidator, stopThemeWatcher } from "./modes/interactive/theme/theme.ts";
 import { validateThemeJson } from "./modes/interactive/theme/theme-schema.ts";
+import { WebTerminal } from "./modes/web/web-terminal.ts";
 import { cleanupManagedInstall, handleConfigCommand, handlePackageCommand } from "./package-manager-cli.ts";
+import { openBrowser } from "./utils/open-browser.ts";
 import { isLocalPath, normalizePath, resolvePath } from "./utils/paths.ts";
 import { cleanupWindowsSelfUpdateQuarantine } from "./utils/windows-self-update.ts";
 
@@ -402,6 +404,7 @@ export async function createSessionManager(
 	cwd: string,
 	sessionDir: string | undefined,
 	settingsManager: SettingsManager,
+	terminal?: Terminal,
 ): Promise<SessionManager> {
 	if (parsed.noSession || parsed.help || parsed.listModels !== undefined) {
 		return SessionManager.inMemory(cwd, parsed.sessionId !== undefined ? { id: parsed.sessionId } : undefined);
@@ -440,7 +443,18 @@ export async function createSessionManager(
 
 			case "global": {
 				console.log(chalk.yellow(`Session found in different project: ${resolved.cwd}`));
-				const shouldFork = await promptConfirm("Fork this session into current directory?");
+				const shouldFork = terminal
+					? await showStartupSelector(
+							settingsManager,
+							"Fork this session into current directory?",
+							[
+								{ label: "No", value: false },
+								{ label: "Yes", value: true },
+							],
+							"question",
+							terminal,
+						)
+					: await promptConfirm("Fork this session into current directory?");
 				if (!shouldFork) {
 					console.log(chalk.dim("Aborted."));
 					process.exit(0);
@@ -460,6 +474,7 @@ export async function createSessionManager(
 				(onProgress, signal) => SessionManager.list(cwd, sessionDir, onProgress, signal),
 				(onProgress, signal) => SessionManager.listAll(sessionDir, onProgress, signal),
 				settingsManager,
+				terminal,
 			);
 			if (!selectedPath) {
 				console.log(chalk.dim("No session selected"));
@@ -601,9 +616,19 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
 
 export interface MainOptions {
 	extensionFactories?: InlineExtension[];
+	web?: { port: number; openBrowser: boolean };
 }
 
 export async function main(cliArgs: string[], options?: MainOptions) {
+	const terminal = new WebTerminal();
+	try {
+		return await runMain(cliArgs, options, terminal);
+	} finally {
+		await terminal.close();
+	}
+}
+
+async function runMain(cliArgs: string[], options: MainOptions | undefined, terminal: WebTerminal) {
 	resetTimings();
 	// First, before anything reads the agent dir, and before subcommands are recognized so the flag works with them.
 	// Modules have already loaded at this point: a value they cached from getAgentDir() at load ignores the flag.
@@ -706,7 +731,15 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 		process.exit(0);
 	}
 
-	let appMode = resolveAppMode(parsed, process.stdin.isTTY, process.stdout.isTTY);
+	const webTerminal = parsed.web && !parsed.help && parsed.listModels === undefined ? terminal : undefined;
+	if (webTerminal) {
+		const link = await webTerminal.open(options?.web?.port ?? Number(process.env.PORT ?? 8788));
+		console.error(`StellarRealm: ${link}`);
+		if (options?.web?.openBrowser ?? (process.stdin.isTTY && process.stdout.isTTY)) openBrowser(link);
+	}
+	let appMode = webTerminal
+		? ("interactive" as const)
+		: resolveAppMode(parsed, process.stdin.isTTY, process.stdout.isTTY);
 	const shouldTakeOverStdout = appMode !== "interactive" && !isPlainRuntimeMetadataCommand(parsed);
 	if (shouldTakeOverStdout) {
 		takeOverStdout();
@@ -730,7 +763,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 	// Experimental first-time setup: analytics opt-in.
 	// Runs before any runtime services are created so the chosen settings apply everywhere.
 	if (appMode === "interactive" && !parsed.help && parsed.listModels === undefined && shouldRunFirstTimeSetup()) {
-		await showFirstTimeSetup(startupSettingsManager);
+		await showFirstTimeSetup(startupSettingsManager, webTerminal);
 		time("firstTimeSetup");
 	}
 
@@ -748,7 +781,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 		(parsed.sessionDir ? normalizePath(parsed.sessionDir) : undefined) ??
 		(envSessionDir ? expandTildePath(envSessionDir) : undefined) ??
 		startupSettingsManager.getSessionDir();
-	let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager);
+	let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager, webTerminal);
 	const missingSessionCwdIssue = getMissingSessionCwdIssue(sessionManager, cwd);
 	if (missingSessionCwdIssue) {
 		if (appMode === "interactive") {
@@ -757,6 +790,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 				startupSettingsManager,
 				formatMissingSessionCwdPrompt(missingSessionCwdIssue),
 				getMissingSessionCwdOptions(missingSessionCwdIssue),
+				"question",
+				webTerminal,
 			);
 			switch (choice) {
 				case "continue":
@@ -846,6 +881,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 										mode: isInitialRuntime ? trustPromptMode : appMode,
 										settingsManager: startupSettingsManager,
 										hasUI: isInitialRuntime && trustPromptMode === "interactive",
+										terminal: webTerminal,
 									}),
 								onExtensionError: (message) => projectTrustDiagnostics.push({ type: "warning", message }),
 							});
@@ -988,7 +1024,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 
 	// Read piped stdin content (if any) - skip for RPC mode which uses stdin for JSON-RPC
 	let stdinContent: string | undefined;
-	if (appMode !== "rpc") {
+	if (appMode !== "rpc" && !webTerminal) {
 		stdinContent = await readPipedStdin();
 		if (stdinContent !== undefined && appMode === "interactive") {
 			appMode = "print";
@@ -1003,7 +1039,11 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 
 	// Show deprecation warnings in interactive mode
 	if (appMode === "interactive" && deprecationWarnings.length > 0) {
-		await showDeprecationWarnings(deprecationWarnings);
+		if (webTerminal && !process.stdin.isTTY) {
+			for (const warning of deprecationWarnings) console.error(warning);
+		} else {
+			await showDeprecationWarnings(deprecationWarnings);
+		}
 	}
 
 	time("resolveModelScope");
@@ -1045,6 +1085,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 	} else if (appMode === "interactive") {
 		announcePackageInstalls = false;
 		const interactiveMode = new InteractiveMode(runtime, {
+			terminal,
 			migratedProviders,
 			startupDiagnostics,
 			// A fallback to another model is already in startupDiagnostics.

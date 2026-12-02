@@ -234,6 +234,8 @@ See [Configuration](configuration.md) for saved configuration, [Security](securi
   Replaces the default system prompt with text or the contents of an existing file.
 - `--append-system-prompt <text|path>`<br>
   Appends text or an existing file to the system prompt and is repeatable.
+- `--web`<br>
+  Open the interactive session to a local browser on the loopback interface. Use the private URL printed to the terminal. Both views operate the same session and its dialogs. Set `PORT` to change the default port of 8788. Use `/web` to attach a browser to a running interactive session.
 - `--tui-mode <mode>`<br>
   Uses `fullscreen` (default) or `regular` terminal mode.
 - `--verbose`<br>

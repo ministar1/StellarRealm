@@ -1,3 +1,4 @@
+import type { Terminal } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import type { ProjectTrustContext } from "../core/extensions/types.ts";
 import type { AppMode } from "../core/project-trust.ts";
@@ -9,6 +10,7 @@ export function createProjectTrustContext(options: {
 	mode: AppMode;
 	settingsManager: SettingsManager;
 	hasUI: boolean;
+	terminal?: Terminal;
 }): ProjectTrustContext {
 	return {
 		cwd: options.cwd,
@@ -27,6 +29,7 @@ export function createProjectTrustContext(options: {
 					title,
 					selectOptions.map((option) => ({ label: option, value: option })),
 					opts?.blockedKind,
+					options.terminal,
 				);
 			},
 			confirm: async (title, message, opts) => {
@@ -45,6 +48,7 @@ export function createProjectTrustContext(options: {
 							{ label: "No", value: false },
 						],
 						opts?.blockedKind ?? "permission",
+						options.terminal,
 					)) ?? false
 				);
 			},
@@ -55,7 +59,7 @@ export function createProjectTrustContext(options: {
 				if (options.mode !== "interactive") {
 					return undefined;
 				}
-				return showStartupInput(options.settingsManager, title, placeholder, opts?.blockedKind);
+				return showStartupInput(options.settingsManager, title, placeholder, opts?.blockedKind, options.terminal);
 			},
 			notify: (message, type = "info") => {
 				if (options.mode !== "interactive") {

@@ -1,5 +1,9 @@
 # 跨模块问题记录
 
+## 网页与终端的模型列表和对话上下文不一致
+
+旧 p2 单独读取凭证并通过 Durable 组装请求。sr 网页现在连接终端正在使用的交互界面。验证时，在一端通过 `/model` 或 `/resume` 切换模型或会话，另一端应同步显示，下一条输入应写入同一份 sr 历史。
+
 ## 状态框滚动到底时带动聊天记录
 
 `coding-agent` 的全屏状态框与聊天记录各用一个 `ScrollView`。原先 `tui` 在遇到 `overscroll: "contain"` 时退出滚动链，随后仍把剩余滚动量交给主视图。现在状态框会消耗剩余滚动量。验证时，在窄窗口中将聊天记录停在中间，把指针放在状态框内持续向下滚动，聊天首行应保持原位。
@@ -10,6 +14,6 @@
 
 主 CI 用 `npm run build:ci` 下载指定快照，校验 SHA-256 后再离线构建。快照版本记录在根目录的 `package.json` 中，独立的 `Check Model Catalog` 工作流继续检查实时目录。更新 CI 快照时，先运行 `npm run build:ci`、`npm run check` 和受影响的 AI 与会话测试。
 
-## p2 的 WebSocket 客户端收到异常关闭码 1006
+## 旧 p2 的 WebSocket 客户端收到异常关闭码 1006
 
-客户端发送超过 1 MiB 的帧时，`ws` 会先发起关闭握手，再触发 `error`。p2 在回调里立即调用 `terminate()`，可能丢弃携带 1009 的关闭帧，在 Windows 上复现了这个时序。p2 现沿用 Chord 的处理方式，让处于 `CLOSING` 状态的连接完成握手。验证用例在 `apps/p2/test/p2/socket-limits.test.ts` 和 `packages/chord/test/node/http/upgrades.test.ts`。
+客户端发送超过 1 MiB 的帧时，`ws` 会先发起关闭握手，再触发 `error`。旧 p2 在回调里立即调用 `terminate()`，可能丢弃携带 1009 的关闭帧，在 Windows 上复现了这个时序。修复沿用了 Chord 的处理方式，让处于 `CLOSING` 状态的连接完成握手。提交 `055355fc7` 中的 `apps/p2/test/p2/socket-limits.test.ts` 记录了旧 p2 的回归用例。Chord 的对应测试在 `packages/chord/test/node/http/upgrades.test.ts`。

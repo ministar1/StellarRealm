@@ -138,12 +138,14 @@ import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipb
 import { flushStdout } from "../../utils/flush-stdout.ts";
 import { parseGitUrl } from "../../utils/git.ts";
 import { ensurePngTranscoder } from "../../utils/image-convert.ts";
+import { openBrowser } from "../../utils/open-browser.ts";
 import { getCwdRelativePath, pathsEqual, resolvePath, shortenHomePath } from "../../utils/paths.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { loadAllHighlightLanguages } from "../../utils/syntax-highlight.ts";
 import { stripBom } from "../../utils/text.ts";
 import { ensureTool, type ToolStatus } from "../../utils/tools-manager.ts";
 import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
+import { WebTerminal } from "../web/web-terminal.ts";
 import { reportBug } from "./bug-report.ts";
 import { createChatViewport } from "./chat-viewport.ts";
 import { ArminComponent } from "./components/armin.ts";
@@ -3436,6 +3438,21 @@ export class InteractiveMode {
 			if (!text) return;
 
 			// Handle commands
+			if (text === "/web") {
+				this.editor.setText("");
+				const terminal = this.ui.terminal;
+				if (terminal instanceof WebTerminal) {
+					try {
+						const link = await terminal.open(0);
+						openBrowser(link);
+						this.showStatus(`Browser: ${link}`);
+						this.ui.requestRender(true);
+					} catch (error) {
+						this.showError(error instanceof Error ? error.message : String(error));
+					}
+				} else this.showError("This terminal does not support a browser view");
+				return;
+			}
 			if (text === "/settings") {
 				this.showSettingsSelector();
 				this.editor.setText("");

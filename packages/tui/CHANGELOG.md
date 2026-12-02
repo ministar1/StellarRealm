@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Terminal adapters can receive the rendered lines and cursor position for both TUI modes through the optional `present` hook.
+
 ### Fixed
 
 - Fixed wheel input moving the primary scroll view when a neighboring panel with `overscroll: "contain"` reaches its edge.

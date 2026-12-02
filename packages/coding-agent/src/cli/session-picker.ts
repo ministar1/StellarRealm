@@ -2,7 +2,7 @@
  * TUI session selector for --resume flag
  */
 
-import { setKeybindings } from "@earendil-works/pi-tui";
+import { setKeybindings, type Terminal } from "@earendil-works/pi-tui";
 import { KeybindingsManager } from "../core/keybindings.ts";
 import type { SessionInfo, SessionListProgress } from "../core/session-manager.ts";
 import type { SettingsManager } from "../core/settings-manager.ts";
@@ -17,8 +17,9 @@ export async function selectSession(
 	currentSessionsLoader: SessionsLoader,
 	allSessionsLoader: SessionsLoader,
 	settingsManager: SettingsManager,
+	terminal?: Terminal,
 ): Promise<string | null> {
-	const ui = await createStartupTui(settingsManager);
+	const ui = await createStartupTui(settingsManager, terminal);
 	return new Promise((resolve) => {
 		const keybindings = KeybindingsManager.create();
 		setKeybindings(keybindings);
