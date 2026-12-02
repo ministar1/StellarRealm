@@ -1,5 +1,4 @@
 import { backgroundAnsi, foregroundAnsi, isAppleTerminalSession, rgbColor } from "@earendil-works/pi-tui";
-import { hasWebUi } from "../../../utils/ui-text.ts";
 import { theme } from "../theme/theme.ts";
 
 const CORAL = rgbColor(228, 138, 122);
@@ -23,13 +22,6 @@ export function piLogoLines(): [string, string] {
 	// The fourth cell of the top line is empty, so it is padded to the same width as the bottom line.
 	const top = `${fg(CORAL)}${backgroundAnsi(BLUE, mode)}▀${RESET}${fg(CORAL)}▀█${RESET} `;
 	const bottom = `${fg(BLUE)}█▀${RESET} ${fg(YELLOW)}█${RESET}`;
-	if (hasWebUi()) {
-		// Mark the two original cell rows so the browser can paint the shortcut icon at the same position.
-		return [
-			`\x1b]8;;stellarrealm:logo-top\x07${top}\x1b]8;;\x07`,
-			`\x1b]8;;stellarrealm:logo-bottom\x07${bottom}\x1b]8;;\x07`,
-		];
-	}
 	return [top, bottom];
 }
 
@@ -38,7 +30,7 @@ export function piLogoLines(): [string, string] {
  * misaligns the half blocks, so it gets the text wordmark instead.
  */
 export function supportsPiLogo(): boolean {
-	return hasWebUi() || !isAppleTerminalSession();
+	return !isAppleTerminalSession();
 }
 
 /** Text fallback for the logo: "Pi" with the logo's coral and yellow. */

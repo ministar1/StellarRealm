@@ -121,6 +121,7 @@ import {
 } from "../../core/session-cwd.ts";
 import {
 	type SessionEntry,
+	type SessionListProgress,
 	SessionManager,
 	sessionEntryToContextMessages,
 	type UsageEntry,
@@ -147,7 +148,9 @@ import { stripBom } from "../../utils/text.ts";
 import { ensureTool, type ToolStatus } from "../../utils/tools-manager.ts";
 import { hasWebUi, uiText } from "../../utils/ui-text.ts";
 import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
+import { dialogList, dialogText, type WebAction, webHistory, webMessage } from "../web/session-view.ts";
 import { WebTerminal } from "../web/web-terminal.ts";
+import { browseDirectory, saveAttachment, workspaceChanges } from "../web/workspace.ts";
 import { reportBug } from "./bug-report.ts";
 import { createChatViewport } from "./chat-viewport.ts";
 import { ArminComponent } from "./components/armin.ts";
@@ -618,6 +621,10 @@ export class InteractiveMode {
 	private lastStatusSpacer: Spacer | undefined = undefined;
 	private lastStatusText: ThemedText | undefined = undefined;
 	private lastStatusMessage = "";
+	private webNotice?: { text: string; sequence: number };
+	private webDialogIds = new WeakMap<Component, number>();
+	private nextWebDialogId = 1;
+	private webSwitching = false;
 	private managedToolStatusStarted = false;
 
 	// Streaming message tracking
@@ -1162,6 +1169,16 @@ export class InteractiveMode {
 		this.ui.setFocus(this.editor);
 
 		// An external SIGTSTP (kill -TSTP) restores the terminal like Ctrl+Z (#12272).
+		const terminal = this.ui.terminal;
+		if (terminal instanceof WebTerminal) {
+			terminal.session = {
+				id: () => this.sessionManager.getSessionId(),
+				state: () => this.webState(),
+				history: () =>
+					webHistory(this.sessionManager, this.hideThinkingBlock, this.settingsManager.getShowImages()),
+				action: (action, dialogId) => this.webAction(action, dialogId),
+			};
+		}
 		this.ui.setSuspendSignalHandler(() => this.handleCtrlZ());
 		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
 		this.ui.start();
@@ -3448,6 +3465,189 @@ export class InteractiveMode {
 		}
 	}
 
+	private currentWebDialog() {
+		const focus = this.renderer.getFocusedComponent();
+		if (!focus || focus === this.editor || focus === this.sessionSidebar) return undefined;
+		const component = this.ui.hasOverlay()
+			? focus
+			: (this.editorContainer.children.find((child) => child !== this.editor) ?? focus);
+		const list = dialogList(component);
+		const identity = list ?? component;
+		let id = this.webDialogIds.get(identity);
+		if (id === undefined) {
+			id = this.nextWebDialogId++;
+			this.webDialogIds.set(identity, id);
+		}
+		return { component, list, id };
+	}
+
+	private webState() {
+		const manager = this.sessionManager;
+		const dialog = this.currentWebDialog();
+		const { component, list } = dialog ?? {};
+		const choices = list?.getChoices();
+		const { steering, followUp } = this.getAllQueuedMessages();
+		const kind =
+			component instanceof SettingsSelectorComponent
+				? "settings"
+				: component instanceof ModelSelectorComponent
+					? "model"
+					: component instanceof ThinkingSelectorComponent
+						? "thinking"
+						: component instanceof SessionSelectorComponent
+							? "sessions"
+							: "prompt";
+		return {
+			id: manager.getSessionId(),
+			leaf: manager.getLeafId(),
+			hideThinking: this.hideThinkingBlock,
+			showImages: this.settingsManager.getShowImages(),
+			cwd: manager.getCwd(),
+			name: manager.getSessionName(),
+			file: manager.getSessionFile(),
+			sessions: this.sessionSidebar?.getSavedSessions() ?? [],
+			draft: this.editor.getExpandedText?.() ?? this.editor.getText(),
+			busy: this.session.isStreaming || this.session.isBashRunning || this.session.isCompacting,
+			queued: [...steering, ...followUp],
+			streaming: this.streamingMessage && webMessage(this.streamingMessage, this.hideThinkingBlock),
+			toolProgress: [...this.pendingTools.values()].map((component) => component.getProgressText()).filter(Boolean),
+			fields: this.footer.getStatusFields().map(([name, value]) => [name, TuiLayouts.stripTerminalSequences(value)]),
+			needsLogin: this.session.modelRuntime.getAvailableSnapshot().length === 0,
+			notice: this.webNotice,
+			dialog: dialog &&
+				component && {
+					id: dialog.id,
+					kind,
+					choices,
+					text:
+						component instanceof ExtensionSelectorComponent
+							? component.description
+							: !choices?.length || kind === "prompt"
+								? dialogText(component.render(Math.min(100, this.ui.terminal.columns)))
+								: undefined,
+					settingsList: component instanceof SettingsSelectorComponent && list instanceof TuiLayouts.SettingsList,
+				},
+		};
+	}
+
+	private async webAction(action: WebAction, dialogId?: number): Promise<unknown> {
+		const dialog = this.currentWebDialog();
+		if (dialogId !== dialog?.id) return false;
+		if (dialog) {
+			if (action.type === "keys") (this.ui.terminal as WebTerminal).receive(action.value);
+			else if (action.type === "toggle" && dialog.list instanceof TuiLayouts.SettingsList) {
+				if (!dialog.list.setChecked(action.value, action.checked)) return false;
+			} else if (action.type === "choose" && dialog.list) dialog.list.choose(action.value);
+			else return false;
+			this.ui.requestRender();
+			return;
+		}
+		if (this.webSwitching) return false;
+		const manager = this.sessionManager;
+		switch (action.type) {
+			case "draft":
+				this.editor.setText(action.value);
+				break;
+			case "followUp":
+				this.editor.setText(action.value);
+				await this.handleFollowUp();
+				break;
+			case "command":
+			case "submit": {
+				if (action.type === "command" && !action.value.startsWith("/")) return false;
+				const previous = action.type === "command" ? this.editor.getText() : "";
+				this.editor.setText("");
+				const before = this.chatContainer.children.length;
+				await this.editor.onSubmit?.(action.value);
+				if (manager === this.sessionManager) {
+					if (previous && !this.editor.getText()) this.editor.setText(previous);
+					if (action.value.startsWith("/") && this.chatContainer.children.length > before) {
+						const additions = this.chatContainer.children
+							.slice(before)
+							.filter(
+								(child) => child instanceof Markdown || child instanceof Text || child instanceof ThemedText,
+							);
+						const output = dialogText(additions.flatMap((child) => child.render(100)));
+						if (output && action.value !== "/web") this.notifyWeb(output);
+					}
+				}
+				break;
+			}
+			case "stop":
+				this.defaultEditor.onEscape?.();
+				break;
+			case "complete": {
+				const provider = this.autocompleteProvider;
+				if (!provider) return [];
+				const lines = action.value.split("\n");
+				const row = lines.length - 1;
+				const col = lines[row]!.length;
+				const result = await provider.getSuggestions(lines, row, col, {
+					signal: AbortSignal.timeout(5000),
+					force: !lines[row]!.trimStart().startsWith("/"),
+				});
+				return (
+					result?.items.slice(0, 120).map((item) => ({
+						label: item.label,
+						description: item.description,
+						text: provider.applyCompletion(lines, row, col, item, result.prefix).lines.join("\n"),
+					})) ?? []
+				);
+			}
+			case "browse":
+				return browseDirectory(manager.getCwd(), action.value);
+			case "changes":
+				return workspaceChanges(manager.getCwd());
+			case "diff":
+				return workspaceChanges(manager.getCwd(), action.value);
+			case "projects":
+				return (await this.listAllSessions()).map((session) => ({
+					cwd: session.cwd,
+					file: session.path,
+					name: session.name || session.firstMessage || "新会话",
+				}));
+			case "project":
+			case "resume": {
+				this.webSwitching = true;
+				try {
+					if (action.type === "resume") {
+						const known =
+							this.sessionSidebar?.getSavedSessions().some((item) => item.value === action.value) ||
+							(await this.listAllSessions()).some((item) => item.path === action.value);
+						if (!known) return false;
+						await this.handleResumeSession(action.value);
+					} else {
+						const cwd = path.resolve(manager.getCwd(), action.value);
+						if (!(await fs.promises.stat(cwd)).isDirectory()) throw new Error("请选择工作目录");
+						await this.handleClearCommand(cwd);
+					}
+				} finally {
+					this.webSwitching = false;
+				}
+				break;
+			}
+			case "attach": {
+				const file = await saveAttachment(action.name, action.data);
+				if (manager !== this.sessionManager || this.currentWebDialog()) return false;
+				const draft = this.editor.getText();
+				this.editor.setText((draft ? `${draft}\n` : "") + file);
+				break;
+			}
+			default:
+				return false;
+		}
+		this.ui.requestRender();
+	}
+
+	private notifyWeb(text: string): void {
+		const terminal = this.ui.terminal;
+		if (terminal instanceof WebTerminal && terminal.present)
+			this.webNotice = {
+				text: TuiLayouts.stripTerminalSequences(text),
+				sequence: (this.webNotice?.sequence ?? 0) + 1,
+			};
+	}
+
 	private handleStartupSubmit(text: string): void {
 		this.editor.setText(text);
 		this.showStatus(uiText("Startup is still in progress"));
@@ -4130,6 +4330,7 @@ export class InteractiveMode {
 	 * we update the previous status line instead of appending new ones to avoid log spam.
 	 */
 	private showStatus(message: string): void {
+		this.notifyWeb(message);
 		const children = this.chatContainer.children;
 		const last = children.length > 0 ? children[children.length - 1] : undefined;
 		const secondLast = children.length > 1 ? children[children.length - 2] : undefined;
@@ -4985,6 +5186,7 @@ export class InteractiveMode {
 	}
 
 	showError(errorMessage: string): void {
+		this.notifyWeb(errorMessage);
 		this.chatContainer.addChild(new Spacer(1));
 		this.chatContainer.addChild(
 			new ThemedText(() => theme.fg("error", uiText`Error: ${errorMessage}`), this.outputPad, 0),
@@ -4993,6 +5195,7 @@ export class InteractiveMode {
 	}
 
 	showWarning(warningMessage: string): void {
+		this.notifyWeb(warningMessage);
 		const message =
 			warningMessage === formatNoModelsAvailableMessage() ? formatNoModelsAvailableMessage : () => warningMessage;
 		this.chatContainer.addChild(new Spacer(1));
@@ -6092,6 +6295,14 @@ export class InteractiveMode {
 		});
 	}
 
+	private listAllSessions(onProgress?: SessionListProgress, signal?: AbortSignal) {
+		return SessionManager.listAll(
+			this.sessionManager.usesDefaultSessionDir() ? undefined : this.sessionManager.getSessionDir(),
+			onProgress,
+			signal,
+		);
+	}
+
 	private showSessionSelector(): void {
 		this.showSelector((done) => {
 			const selector = new SessionSelectorComponent(
@@ -6102,10 +6313,7 @@ export class InteractiveMode {
 						onProgress,
 						signal,
 					),
-				(onProgress, signal) =>
-					this.sessionManager.usesDefaultSessionDir()
-						? SessionManager.listAll(onProgress, signal)
-						: SessionManager.listAll(this.sessionManager.getSessionDir(), onProgress, signal),
+				(onProgress, signal) => this.listAllSessions(onProgress, signal),
 				async (sessionPath) => {
 					done();
 					await this.handleResumeSession(sessionPath);
@@ -7350,10 +7558,12 @@ ${
 		this.ui.requestRender();
 	}
 
-	private async handleClearCommand(): Promise<void> {
+	private async handleClearCommand(cwd?: string): Promise<void> {
 		this.clearStatusIndicator();
 		try {
-			const result = await this.runtimeHost.newSession();
+			const result = await this.runtimeHost.newSession(
+				cwd ? { cwd, projectTrustContextFactory: (target) => this.createProjectTrustContext(target) } : undefined,
+			);
 			if (result.cancelled) {
 				return;
 			}

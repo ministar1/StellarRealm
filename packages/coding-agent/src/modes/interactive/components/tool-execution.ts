@@ -104,6 +104,16 @@ export class ToolExecutionComponent extends Container {
 		this.updateDisplay();
 	}
 
+	getProgressText(): string {
+		if (!this.executionStarted || !this.isPartial) return "";
+		return (
+			this.result?.content
+				.filter((block) => block.type === "text")
+				.map((block) => block.text)
+				.join("\n") ?? ""
+		);
+	}
+
 	private getCallRenderer(): ToolDefinition<any, any>["renderCall"] | undefined {
 		return this.toolDefinition?.renderCall;
 	}

@@ -1,25 +1,26 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { Terminal } from "@earendil-works/pi-tui";
-import { getBundledInteractiveAssetPath } from "../../config.ts";
-import { ansiLinesToHtml } from "../../core/export-html/ansi-to-html.ts";
+import { join } from "node:path";
+import { getBundledInteractiveAssetPath, getExportTemplateDir } from "../../config.ts";
+import { withInteractiveLocale } from "../../utils/ui-text.ts";
+import { dialogText, parseAction } from "./session-view.ts";
 import type { WebTerminal } from "./web-terminal.ts";
 
-const files = new Map([
-	["/", ["web.html", "text/html; charset=utf-8"]],
-	["/web.css", ["web.css", "text/css; charset=utf-8"]],
-	["/web.js", ["web.js", "text/javascript; charset=utf-8"]],
-	["/stellarrealm.png", ["stellarrealm.png", "image/png"]],
-]);
+const files = [
+	["/", "web.html", "text/html; charset=utf-8"],
+	["/web.css", "web.css", "text/css; charset=utf-8"],
+	["/web.js", "web.js", "text/javascript; charset=utf-8"],
+	["/stellarrealm.png", "stellarrealm.png", "image/png"],
+] as const;
 
-async function input(request: IncomingMessage, response: ServerResponse, terminal: WebTerminal): Promise<void> {
+async function input(req: IncomingMessage, res: ServerResponse, terminal: WebTerminal): Promise<void> {
 	const chunks: Buffer[] = [];
 	let bytes = 0;
-	for await (const chunk of request) {
+	for await (const chunk of req) {
 		bytes += chunk.length;
-		if (bytes > 2 * 1024 * 1024) {
-			response.writeHead(413).end();
+		if (bytes > 16 * 1024 * 1024) {
+			res.writeHead(413).end();
 			return;
 		}
 		chunks.push(chunk);
@@ -28,37 +29,35 @@ async function input(request: IncomingMessage, response: ServerResponse, termina
 	try {
 		body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 	} catch {
-		response.writeHead(400).end();
+		res.writeHead(400).end();
 		return;
 	}
-	if (body && typeof body === "object") {
-		if (
-			"keys" in body &&
-			Array.isArray(body.keys) &&
-			body.keys.length <= 256 &&
-			body.keys.every((k) => typeof k === "string")
-		) {
-			response.writeHead(terminal.receive(body.keys) ? 204 : 409).end();
-			return;
-		}
-		if (
-			"columns" in body &&
-			"rows" in body &&
-			typeof body.columns === "number" &&
-			typeof body.rows === "number" &&
-			Number.isInteger(body.columns) &&
-			Number.isInteger(body.rows) &&
-			body.columns >= 20 &&
-			body.columns <= 500 &&
-			body.rows >= 5 &&
-			body.rows <= 180
-		) {
-			terminal.resize(body.columns, body.rows);
-			response.writeHead(204).end();
-			return;
-		}
+	const action = parseAction(body);
+	if (!action || !body || typeof body !== "object" || !("session" in body)) {
+		res.writeHead(400).end();
+		return;
 	}
-	response.writeHead(400).end();
+	const view = terminal.session;
+	if (body.session !== (view?.id() ?? null)) {
+		res.writeHead(409).end();
+		return;
+	}
+	try {
+		if (!view) {
+			res.writeHead(action.type === "keys" && terminal.receive(action.value) ? 204 : 409).end();
+		} else {
+			const result = await withInteractiveLocale(terminal.locale, () =>
+				view.action(action, "dialog" in body && typeof body.dialog === "number" ? body.dialog : undefined),
+			);
+			if (result === false) res.writeHead(409).end();
+			else if (result === undefined) res.writeHead(204).end();
+			else res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+		}
+	} catch (error) {
+		res.writeHead(422, { "Content-Type": "text/plain; charset=utf-8" }).end(
+			error instanceof Error ? error.message : String(error),
+		);
+	}
 }
 
 export interface WebView {
@@ -66,32 +65,30 @@ export interface WebView {
 	close(): Promise<void>;
 }
 
-/** Serve rendered cells and accept terminal input. The HTTP layer has no access to the agent or its credentials. */
 export async function serveWebTerminal(terminal: WebTerminal, port: number): Promise<WebView> {
 	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid web port");
 	const token = randomBytes(32).toString("base64url");
-	const assets = new Map(
-		[...files].map(
-			([route, [filename, type]]) =>
-				[route, { type, bytes: readFileSync(getBundledInteractiveAssetPath(filename)) }] as const,
-		),
+	const assets = new Map<string, { type: string; bytes: Buffer }>(
+		files.map(([route, name, type]) => [route, { type, bytes: readFileSync(getBundledInteractiveAssetPath(name)) }]),
 	);
+	assets.set("/marked.js", {
+		type: "text/javascript; charset=utf-8",
+		bytes: readFileSync(join(getExportTemplateDir(), "vendor", "marked.min.js")),
+	});
 	let host = "";
 	let version = 0;
-	let frame: Parameters<NonNullable<Terminal["present"]>> = [[], "fullscreen", null];
-	let rendered: string | undefined;
+	let startup: readonly string[] = [];
+	let cached: string | undefined;
 	const waiters = new Set<() => void>();
-	function sendFrame(res: ServerResponse) {
-		const [lines, mode, cursor] = frame;
-		rendered ??= JSON.stringify({
+	function sendState(res: ServerResponse) {
+		cached ??= JSON.stringify({
 			version,
-			mode,
-			cursor,
-			columns: terminal.columns,
-			title: terminal.title,
-			html: ansiLinesToHtml(lines, true),
+			...withInteractiveLocale(
+				terminal.locale,
+				() => terminal.session?.state() ?? { id: null, dialog: { id: 0, text: dialogText(startup) } },
+			),
 		});
-		res.writeHead(200, { "Content-Type": "application/json", ETag: `"${version}"` }).end(rendered);
+		res.writeHead(200, { "Content-Type": "application/json", ETag: `"${version}"` }).end(cached);
 	}
 	const server = createServer((req, res) => {
 		res.setHeader("Cache-Control", "no-store");
@@ -99,7 +96,7 @@ export async function serveWebTerminal(terminal: WebTerminal, port: number): Pro
 		res.setHeader("Referrer-Policy", "no-referrer");
 		res.setHeader(
 			"Content-Security-Policy",
-			"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+			"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 		);
 		if (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== `http://${host}`)) {
 			res.writeHead(403).end();
@@ -113,27 +110,29 @@ export async function serveWebTerminal(terminal: WebTerminal, port: number): Pro
 			res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true,"name":"sr-web"}');
 		} else if (req.headers.authorization !== `Bearer ${token}`) {
 			res.writeHead(401).end();
-		} else if (req.method === "GET" && path === "/screen") {
-			if (req.headers["if-none-match"] !== `"${version}"`) return sendFrame(res);
+		} else if (req.method === "GET" && path === "/history") {
+			const history = terminal.session?.history();
+			if (!history) res.writeHead(409).end();
+			else res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(history));
+		} else if (req.method === "GET" && path === "/state") {
+			if (req.headers["if-none-match"] !== `"${version}"`) return sendState(res);
 			function cleanup() {
 				clearTimeout(timer);
 				waiters.delete(changed);
 			}
 			function changed() {
 				cleanup();
-				sendFrame(res);
+				sendState(res);
 			}
 			const timer = setTimeout(() => {
 				cleanup();
-				res.writeHead(304, { ETag: `"${version}"` }).end();
+				res.writeHead(304).end();
 			}, 20000);
 			waiters.add(changed);
 			res.once("close", cleanup);
-		} else if (req.method === "POST" && path === "/input" && req.headers["content-type"] === "application/json") {
+		} else if (req.method === "POST" && path === "/action" && req.headers["content-type"] === "application/json") {
 			void input(req, res, terminal).catch(() => res.destroy());
-		} else {
-			res.writeHead(404).end();
-		}
+		} else res.writeHead(404).end();
 	});
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
@@ -145,9 +144,9 @@ export async function serveWebTerminal(terminal: WebTerminal, port: number): Pro
 	const address = server.address();
 	if (!address || typeof address === "string") throw new Error("Web listener has no TCP address");
 	host = `127.0.0.1:${address.port}`;
-	terminal.present = (lines, mode, cursor) => {
-		frame = [lines, mode, cursor];
-		rendered = undefined;
+	terminal.present = (lines) => {
+		startup = terminal.session ? [] : lines;
+		cached = undefined;
 		version++;
 		for (const changed of waiters) changed();
 	};

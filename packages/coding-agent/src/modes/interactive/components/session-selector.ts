@@ -278,6 +278,20 @@ function flattenSessionTree(roots: SessionTreeNode[]): FlatSessionNode[] {
  * Custom session list component with multi-line items and search
  */
 class SessionList implements Component, Focusable {
+	getChoices() {
+		if (this.confirmingDeletePath !== null) return [];
+		return this.filteredSessions.map(({ session }) => ({
+			value: session.path,
+			label: session.name || session.firstMessage || uiText("New session"),
+			description: session.cwd,
+		}));
+	}
+
+	choose(path: string): void {
+		if (this.confirmingDeletePath === null && this.filteredSessions.some(({ session }) => session.path === path))
+			this.onSelect?.(path);
+	}
+
 	public getSelectedSessionPath(): string | undefined {
 		const selected = this.filteredSessions[this.selectedIndex];
 		return selected?.session.path;
@@ -719,6 +733,14 @@ async function deleteSessionFile(
  * Component that renders a session selector
  */
 export class SessionSelectorComponent extends Container implements Focusable {
+	getChoices() {
+		return this.mode === "list" ? this.sessionList.getChoices() : [];
+	}
+
+	choose(path: string): void {
+		if (this.mode === "list") this.sessionList.choose(path);
+	}
+
 	get capturesViewportInput(): boolean {
 		return this.mode !== "rename";
 	}

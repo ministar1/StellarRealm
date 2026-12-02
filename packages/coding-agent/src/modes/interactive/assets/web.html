@@ -1,37 +1,106 @@
 <!doctype html>
 <html lang="zh-CN">
-	<head>
-		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, initial-scale=1">
-		<title>StellarRealm</title>
-		<link rel="icon" type="image/png" href="/stellarrealm.png">
-		<link rel="stylesheet" href="/web.css">
-		<script src="/web.js" defer></script>
-	</head>
-	<body>
-		<header>
-			<strong>StellarRealm</strong><span id="title"></span>
-			<output id="status" role="status">正在连接</output>
-		</header>
-		<form id="connect" hidden>
-			<label for="link">连接到 StellarRealm 会话</label>
-			<p>粘贴启动终端显示的完整网页链接。</p>
-			<input id="link" type="password" autocomplete="off" required>
-			<button>连接</button>
-		</form>
-		<main id="workspace" hidden>
-			<div id="viewport">
-				<div id="terminal">
-					<div id="screen" aria-label="StellarRealm 会话"></div>
-					<span id="cursor" hidden></span>
-				</div>
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width,initial-scale=1">
+	<title>StellarRealm</title>
+	<link rel="icon" type="image/png" href="/stellarrealm.png">
+	<link rel="stylesheet" href="/web.css">
+	<script defer src="/marked.js"></script>
+	<script defer src="/web.js"></script>
+</head>
+<body>
+<div class="app" id="app" hidden>
+	<aside class="drawer">
+		<nav class="drawer-content sidebar-root" aria-label="会话">
+			<header class="drawer-top"><div class="drawer-header-row">
+				<div class="brand"><img src="/stellarrealm.png" alt="StellarRealm" width="26" height="26"></div>
+				<button class="collapse-sidebar" data-action="sidebar" data-icon="sidebar" aria-label="收起侧栏"></button>
+			</div></header>
+			<div class="session-scroll">
+				<nav class="sidebar-nav" aria-label="项目会话">
+					<div class="sidebar-start"><button id="new-session" class="nav-link new-session" data-command="/new" data-icon="plus">新会话</button></div>
+					<button class="nav-link group-row" id="group" aria-expanded="true" data-icon="folder">当前项目</button>
+					<div id="sessions"></div>
+				</nav>
 			</div>
-			<textarea id="input" aria-label="向 StellarRealm 输入，按回车提交" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
-			<footer>
-				<span><kbd>/model</kbd> 选择模型</span>
-				<span><kbd>/resume</kbd> 打开历史</span>
-				<span><kbd>/hotkeys</kbd> 快捷键</span>
+			<footer class="drawer-foot">
+				<button class="icon-button" data-action="commands" data-icon="command" aria-label="命令菜单" title="命令菜单"></button>
+				<span class="spacer"></span>
+				<button class="icon-button" data-command="/resume" data-icon="search" aria-label="查找会话" title="查找会话"></button>
+				<button class="icon-button" data-command="/settings" data-icon="settings" aria-label="设置" title="设置"></button>
+				<button class="icon-button" id="theme" data-icon="theme" aria-label="配色方案" title="配色方案"></button>
 			</footer>
-		</main>
-	</body>
-</html>
+		</nav>
+		<button class="sidebar-resize" id="resize" aria-label="调整侧栏宽度" tabindex="-1"></button>
+	</aside>
+	<main class="main new-session-view" id="main">
+		<header class="topbar">
+			<button class="icon-button menu sidebar-open" data-action="sidebar" data-icon="sidebar" aria-label="打开侧栏"></button>
+			<div class="title"><h1 id="title"></h1><button class="title-cwd" data-action="directory"></button></div>
+			<span class="offline" id="offline" role="status"></span>
+			<button class="icon-button" id="workspace" data-action="changes" data-icon="folder" aria-label="工作区改动" title="工作区改动"></button>
+			<button class="icon-button" id="options" data-action="options" data-icon="more" aria-label="会话选项"></button>
+		</header>
+		<button class="toast" id="toast" hidden aria-live="polite"></button>
+		<div class="chat">
+			<section class="session-status-panel" aria-label="会话状态" hidden><dl id="fields"></dl></section>
+			<div class="chat-view"><div class="scroller" id="scroller">
+				<div class="hero" id="hero">
+					<div class="hero-title"><h2>想让 StellarRealm 做什么？</h2></div>
+					<div class="new-session-choices">
+						<button class="project-pick" data-action="projects" data-icon="list"><span id="project"></span> ›</button>
+						<button class="cwd-pick" data-action="directory" data-icon="folder"><span id="cwd"></span> ›</button>
+					</div>
+					<button class="button" id="login" data-command="/login" hidden>登录模型提供方</button>
+				</div>
+				<div class="messages" id="messages" hidden></div>
+			</div></div>
+			<div class="dock" id="dock"><div class="composer-wrap">
+				<div class="queued" id="queued" hidden></div>
+				<form class="composer" id="composer">
+					<div class="file-completion" id="completions" hidden></div>
+					<textarea class="draft-editor" id="draft" rows="1" aria-label="消息" placeholder="给 StellarRealm 发消息…"></textarea>
+					<div class="composer-bar">
+						<label class="round attach" data-icon="plus" aria-label="添加附件" title="添加附件"><input type="file" id="files" multiple hidden></label>
+						<span class="spacer"></span>
+						<button class="round stop" type="button" id="stop" data-icon="stop" aria-label="停止" hidden></button>
+						<button class="round send" type="submit" id="send" data-icon="send" aria-label="发送" disabled></button>
+					</div>
+				</form>
+				<div class="session-usage"><div class="session-controls"><div class="model-controls">
+					<button class="model-control" id="model" data-command="/model" aria-label="选择模型"></button>
+					<button class="thinking-control" id="thinking" data-command="/thinking" aria-label="选择思考强度"></button>
+				</div></div><span class="usage" id="usage"></span>
+				<div class="context-usage"><progress class="context-track" id="context" max="100" value="0" aria-label="上下文占用"></progress></div></div>
+			</div></div>
+		</div>
+	</main>
+	<aside id="changes-panel" class="side-panel" aria-label="工作区改动" hidden>
+		<header class="side-panel-head sheet-head"><h2>工作区改动</h2><button class="icon-button" id="refresh-changes" data-icon="refresh" aria-label="刷新"></button><button class="icon-button" id="close-changes" data-icon="close" aria-label="关闭工作区"></button></header>
+		<div class="side-panel-body" id="changes"></div>
+	</aside>
+	<div class="command-reference" id="reference" data-open="false">
+		<button class="command-reference-handle" id="handle" aria-expanded="false" aria-controls="reference-panel" title="向左拖动或点击查看常用命令">命令</button>
+		<aside id="reference-panel" aria-label="常用命令速查表" inert>
+			<header class="side-panel-head sheet-head"><h2>常用命令速查表</h2><button class="icon-button" data-action="reference" data-icon="close" aria-label="收起速查表"></button></header>
+			<div class="side-panel-body">
+				<button class="command-reference-row" data-action="commands"><strong>打开命令菜单</strong><kbd>Ctrl K</kbd></button>
+				<p class="muted small">在菜单中输入名称查找命令。用 ↑ ↓ 选择，回车执行，Esc 关闭。</p>
+				<button class="command-reference-row" data-action="directory"><strong>新建会话</strong><span>选择工作目录并新建会话</span></button>
+				<button class="command-reference-row" data-command="/resume"><strong>切换会话</strong><span>按名称查找并切换会话</span></button>
+				<button class="command-reference-row" data-action="projects"><strong>打开项目</strong><span>按工作目录浏览会话</span></button>
+				<button class="command-reference-row" data-command="/model"><strong>选择模型</strong><span>设置会话模型</span></button>
+				<button class="command-reference-row" data-command="/settings"><strong>设置</strong><span>查找设置</span></button>
+			</div>
+		</aside>
+	</div>
+</div>
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+	<header class="sheet-head"><h2 id="sheet-title"></h2><button class="icon-button" id="close" data-icon="close" aria-label="关闭"></button></header>
+	<div class="sheet-body" id="sheet-body"></div>
+</dialog>
+<form class="connect" id="connect" hidden><h1>StellarRealm</h1>
+	<label for="link">会话链接</label><input class="input" id="link" type="url" required placeholder="粘贴 sr 提供的链接"><button class="button">连接</button>
+</form>
+</body></html>

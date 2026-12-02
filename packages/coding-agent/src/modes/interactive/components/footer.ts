@@ -224,8 +224,7 @@ export class FooterComponent implements Component {
 			.map(([, text]) => sanitizeStatusText(text));
 	}
 
-	renderStatusBar(width: number): string[] {
-		if (width <= 0) return [];
+	getStatusFields(): [string, string][] {
 		const { latestResponse, toolCalls, contextUsage, usageTotals, latestCacheHitRate } = this.getSessionStats();
 		const first = latestResponse?.timeToFirstTokenMs;
 		let latency = "—";
@@ -276,7 +275,11 @@ export class FooterComponent implements Component {
 		for (const text of this.getExtensionStatuses()) {
 			if (text) fields.push(["扩展", text]);
 		}
-		return statusRows(width, fields);
+		return fields;
+	}
+
+	renderStatusBar(width: number): string[] {
+		return width > 0 ? statusRows(width, this.getStatusFields()) : [];
 	}
 
 	render(width: number): string[] {

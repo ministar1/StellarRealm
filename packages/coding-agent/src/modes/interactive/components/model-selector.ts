@@ -440,4 +440,17 @@ export class ModelSelectorComponent extends Container implements Focusable {
 	getSearchInput(): Input {
 		return this.searchInput;
 	}
+
+	getChoices() {
+		return this.filteredModels.map(({ model }) => ({
+			value: `${model.provider}/${model.id}`,
+			label: model.name || model.id,
+			description: `${model.provider}/${model.id}`,
+		}));
+	}
+
+	choose(value: string): void {
+		const item = this.filteredModels.find(({ model }) => `${model.provider}/${model.id}` === value);
+		if (item) this.handleSelect(item.model);
+	}
 }

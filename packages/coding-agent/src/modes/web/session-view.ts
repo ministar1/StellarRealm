@@ -1,0 +1,197 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import { type Component, Container, SelectList, SettingsList, stripTerminalSequences } from "@earendil-works/pi-tui";
+import type { SessionManager } from "../../core/session-manager.ts";
+import { ExtensionSelectorComponent } from "../interactive/components/extension-selector.ts";
+import { ModelSelectorComponent } from "../interactive/components/model-selector.ts";
+import { SessionSelectorComponent } from "../interactive/components/session-selector.ts";
+
+type Block =
+	| { type: "text" | "thinking" | "code"; text: string }
+	| { type: "image"; mimeType: string; data: string }
+	| { type: "tool"; name: string; text: string };
+
+interface WebMessage {
+	role: "user" | "assistant" | "tool" | "note";
+	blocks: Block[];
+	title?: string;
+}
+
+function contentBlocks(content: string | readonly (TextContent | ImageContent)[]): Block[] {
+	if (typeof content === "string") return [{ type: "text", text: content }];
+	return content.map((item) =>
+		item.type === "text"
+			? { type: "text", text: item.text }
+			: { type: "image", mimeType: item.mimeType, data: item.data },
+	);
+}
+
+export function webMessage(message: AgentMessage, hideThinking: boolean): WebMessage | undefined {
+	switch (message.role) {
+		case "user":
+			return { role: "user", blocks: contentBlocks(message.content) };
+		case "assistant": {
+			const blocks: Block[] = [];
+			for (const item of message.content) {
+				if (item.type === "text") blocks.push({ type: "text", text: item.text });
+				if (item.type === "thinking" && !hideThinking && item.thinking)
+					blocks.push({ type: "thinking", text: item.thinking });
+				if (item.type === "toolCall")
+					blocks.push({ type: "tool", name: item.name, text: JSON.stringify(item.arguments, null, 2) });
+			}
+			if (message.errorMessage) blocks.push({ type: "text", text: message.errorMessage });
+			return { role: "assistant", blocks };
+		}
+		case "toolResult":
+			return { role: "tool", title: message.toolName, blocks: contentBlocks(message.content) };
+		case "bashExecution":
+			return { role: "tool", title: message.command, blocks: [{ type: "code", text: message.output }] };
+		case "custom":
+			return message.display
+				? { role: "note", title: message.customType, blocks: contentBlocks(message.content) }
+				: undefined;
+		case "compactionSummary":
+		case "branchSummary":
+			return {
+				role: "note",
+				title: message.role === "compactionSummary" ? "压缩摘要" : "分支摘要",
+				blocks: contentBlocks(message.summary),
+			};
+		default:
+			return undefined;
+	}
+}
+
+export function webHistory(manager: SessionManager, hideThinking: boolean, showImages: boolean) {
+	const messages: (WebMessage & { id: string })[] = [];
+	for (const entry of manager.buildContextEntries()) {
+		if (entry.type === "message") {
+			const message = webMessage(entry.message, hideThinking);
+			if (message) messages.push({ ...message, id: entry.id });
+		} else if (entry.type === "custom_message" && entry.display) {
+			messages.push({ id: entry.id, role: "note", title: entry.customType, blocks: contentBlocks(entry.content) });
+		} else if (entry.type === "compaction" || entry.type === "branch_summary") {
+			messages.push({
+				id: entry.id,
+				role: "note",
+				title: entry.type === "compaction" ? "压缩摘要" : "分支摘要",
+				blocks: contentBlocks(entry.summary),
+			});
+		}
+	}
+	if (!showImages) {
+		for (const message of messages) message.blocks = message.blocks.filter((block) => block.type !== "image");
+	}
+	return { id: manager.getSessionId(), leaf: manager.getLeafId(), hideThinking, showImages, messages };
+}
+
+export function dialogList(
+	component: Component | null,
+):
+	| SelectList
+	| SettingsList
+	| ModelSelectorComponent
+	| SessionSelectorComponent
+	| ExtensionSelectorComponent
+	| undefined {
+	if (component instanceof SettingsList)
+		return component.activeSubmenu ? dialogList(component.activeSubmenu) : component;
+	if (
+		component instanceof ModelSelectorComponent ||
+		component instanceof SelectList ||
+		component instanceof SessionSelectorComponent ||
+		component instanceof ExtensionSelectorComponent
+	)
+		return component;
+	if (component instanceof Container) {
+		for (const child of component.children) {
+			const found = dialogList(child);
+			if (found) return found;
+		}
+	}
+	return undefined;
+}
+
+export function dialogText(lines: readonly string[]): string {
+	return lines
+		.map((line) => stripTerminalSequences(line).trimEnd())
+		.join("\n")
+		.trim();
+}
+
+export type WebAction =
+	| {
+			type:
+				| "draft"
+				| "submit"
+				| "followUp"
+				| "command"
+				| "complete"
+				| "project"
+				| "browse"
+				| "resume"
+				| "choose"
+				| "diff";
+			value: string;
+	  }
+	| { type: "keys"; value: string[] }
+	| { type: "toggle"; value: string; checked: boolean }
+	| { type: "attach"; name: string; data: string }
+	| { type: "stop" | "projects" | "changes" };
+
+export function parseAction(body: unknown): WebAction | undefined {
+	if (!body || typeof body !== "object" || !("type" in body)) return;
+	switch (body.type) {
+		case "stop":
+		case "projects":
+		case "changes":
+			return { type: body.type };
+		case "draft":
+		case "submit":
+		case "followUp":
+		case "command":
+		case "complete":
+		case "diff":
+		case "project":
+		case "browse":
+		case "resume":
+		case "choose":
+			if ("value" in body && typeof body.value === "string") return { type: body.type, value: body.value };
+			break;
+		case "keys":
+			if (
+				"value" in body &&
+				Array.isArray(body.value) &&
+				body.value.length <= 128 &&
+				body.value.every((key) => typeof key === "string")
+			)
+				return { type: body.type, value: body.value };
+			break;
+		case "toggle":
+			if (
+				"value" in body &&
+				typeof body.value === "string" &&
+				"checked" in body &&
+				typeof body.checked === "boolean"
+			)
+				return { type: "toggle", value: body.value, checked: body.checked };
+			break;
+		case "attach":
+			if (
+				"name" in body &&
+				typeof body.name === "string" &&
+				"data" in body &&
+				typeof body.data === "string" &&
+				/^[A-Za-z0-9+/]*={0,2}$/.test(body.data)
+			)
+				return { type: body.type, name: body.name, data: body.data };
+	}
+	return;
+}
+
+export interface WebSessionView {
+	id(): string;
+	state(): object;
+	history(): ReturnType<typeof webHistory>;
+	action(action: WebAction, dialogId?: number): Promise<unknown>;
+}

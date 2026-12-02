@@ -31,6 +31,10 @@ export interface SettingsListTheme {
 	hint: (text: string) => string;
 }
 
+function isBooleanSetting(item: SettingItem): boolean {
+	return !item.submenu && item.values?.length === 2 && item.values.includes("true") && item.values.includes("false");
+}
+
 export interface SettingsListOptions {
 	enableSearch?: boolean;
 	/** Display-only labels. Stored values and change callbacks use the original strings. */
@@ -338,5 +342,31 @@ export class SettingsList implements Component {
 			(this.searchEnabled ? `  Type to search · ${keysHint}` : `  ${keysHint}`);
 		lines.push("");
 		lines.push(truncateToWidth(this.theme.hint(hint), width));
+	}
+	get activeSubmenu(): Component | null {
+		return this.submenuComponent;
+	}
+
+	getChoices() {
+		return this.getDisplayItems().map((item) => ({
+			value: item.id,
+			label: item.label,
+			description: item.description,
+			current: this.options.formatValue?.(item.currentValue, item) ?? item.currentValue,
+			checked: isBooleanSetting(item) ? item.currentValue === "true" : undefined,
+		}));
+	}
+
+	choose(id: string): void {
+		if (this.submenuComponent || !this.getDisplayItems().some((item) => item.id === id)) return;
+		this.selectItem(id);
+		this.activateItem();
+	}
+
+	setChecked(id: string, checked: boolean): boolean {
+		const item = this.getDisplayItems().find((entry) => entry.id === id);
+		if (this.submenuComponent || !item || !isBooleanSetting(item)) return false;
+		if (item.currentValue !== String(checked)) this.choose(id);
+		return true;
 	}
 }

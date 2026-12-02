@@ -224,12 +224,12 @@ export function stripAnsiEscapes(text: string): string {
 /**
  * Convert ANSI-escaped text to HTML with inline styles.
  */
-export function ansiToHtml(text: string, webLogo = false): string {
+export function ansiToHtml(text: string): string {
 	const style = createEmptyStyle();
 	let result = "";
 	let lastIndex = 0;
 	let inSpan = false;
-	let closeLink = "";
+	let inLink = false;
 
 	const closeSpan = () => {
 		if (inSpan) {
@@ -270,15 +270,13 @@ export function ansiToHtml(text: string, webLogo = false): string {
 				// Browsers strip C0 controls from URLs, so strip them before checking the scheme
 				const url = hyperlink[1].trim().replace(/[\x00-\x1f\x7f]/g, "");
 				closeSpan();
-				result += closeLink;
-				closeLink = "";
+				if (inLink) {
+					result += "</a>";
+					inLink = false;
+				}
 				if (url && SAFE_LINK_REGEX.test(url)) {
 					result += `<a href="${escapeHtml(url)}">`;
-					closeLink = "</a>";
-				} else if (webLogo && (url === "stellarrealm:logo-top" || url === "stellarrealm:logo-bottom")) {
-					const row = url === "stellarrealm:logo-top" ? "top" : "bottom";
-					result += `<span class="brand-icon ${row}" aria-hidden="true">`;
-					closeLink = "</span>";
+					inLink = true;
 				}
 				openSpan();
 			}
@@ -298,7 +296,9 @@ export function ansiToHtml(text: string, webLogo = false): string {
 
 	// Close any open span and link
 	closeSpan();
-	result += closeLink;
+	if (inLink) {
+		result += "</a>";
+	}
 
 	return result;
 }
@@ -307,6 +307,6 @@ export function ansiToHtml(text: string, webLogo = false): string {
  * Convert array of ANSI-escaped lines to HTML.
  * Each line is wrapped in a div element.
  */
-export function ansiLinesToHtml(lines: readonly string[], webLogo = false): string {
-	return lines.map((line) => `<div class="ansi-line">${ansiToHtml(line, webLogo) || "&nbsp;"}</div>`).join("");
+export function ansiLinesToHtml(lines: readonly string[]): string {
+	return lines.map((line) => `<div class="ansi-line">${ansiToHtml(line) || "&nbsp;"}</div>`).join("");
 }

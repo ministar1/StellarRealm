@@ -27,7 +27,7 @@ import {
 	type TuiMode,
 	type WarningSettings,
 } from "../../../core/settings-manager.ts";
-import { uiText } from "../../../utils/ui-text.ts";
+import { hasWebUi, uiText } from "../../../utils/ui-text.ts";
 import {
 	DEFAULT_THEME_NAME,
 	formatThemeLabel,
@@ -528,7 +528,7 @@ export class SettingsSelectorComponent extends Container {
 	constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
 		super();
 
-		const supportsImages = getCapabilities().images;
+		const supportsImages = getCapabilities().images || hasWebUi();
 		const followUpKey = keyDisplayText("app.message.followUp");
 		const cycleThinkingKey = keyDisplayText("app.thinking.cycle");
 		let currentWarnings = { ...config.warnings };
