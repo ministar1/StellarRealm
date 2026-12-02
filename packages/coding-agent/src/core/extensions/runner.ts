@@ -46,6 +46,7 @@ import type {
 	ExecuteToolOptions,
 	Extension,
 	ExtensionActions,
+	ExtensionBoundaryContext,
 	ExtensionCommandContext,
 	ExtensionCommandContextActions,
 	ExtensionContext,
@@ -978,29 +979,33 @@ export class ExtensionRunner {
 	 * `tools` and `executeTool()`. `signal` is the default signal of nested calls.
 	 */
 	createToolContext(toolCallId: string, signal: AbortSignal | undefined): ExtensionToolContext {
-		const runner = this;
-		// createContext() returns a fresh object, so adding properties does not affect other contexts.
+		return this.createToolExecutionContext(async (name, args, options = {}) => {
+			if (!this.executeToolFn) {
+				return {
+					toolCall: { type: "toolCall", id: `${toolCallId}/0`, name, arguments: {} },
+					result: {
+						content: [{ type: "text", text: "Nested tool calls are not available in this context" }],
+						details: {},
+					},
+					isError: true,
+				};
+			}
+			return this.executeToolFn(toolCallId, name, args, { ...options, signal: options.signal ?? signal });
+		});
+	}
+
+	private createToolExecutionContext(execute: ExtensionToolContext["executeTool"]): ExtensionToolContext {
 		return Object.defineProperties(this.createContext() as ExtensionToolContext, {
 			tools: {
-				get() {
-					runner.assertActive();
-					return runner.getCallableToolsFn();
+				get: () => {
+					this.assertActive();
+					return this.getCallableToolsFn();
 				},
 			},
 			executeTool: {
-				value: async (name: string, args: unknown, options: ExecuteToolOptions = {}) => {
-					runner.assertActive();
-					if (!runner.executeToolFn) {
-						return {
-							toolCall: { type: "toolCall", id: `${toolCallId}/0`, name, arguments: {} },
-							result: {
-								content: [{ type: "text", text: "Nested tool calls are not available in this context" }],
-								details: {},
-							},
-							isError: true,
-						};
-					}
-					return runner.executeToolFn(toolCallId, name, args, { ...options, signal: options.signal ?? signal });
+				value: (name: string, args: unknown, options?: ExecuteToolOptions) => {
+					this.assertActive();
+					return execute(name, args, options);
 				},
 			},
 		});
@@ -1048,8 +1053,8 @@ export class ExtensionRunner {
 	async emitBoundary(
 		baseEvent: BoundaryBaseEvent,
 		buildContext: (entries: SessionBoundaryDraft[]) => BoundaryContextPreview | Promise<BoundaryContextPreview>,
+		executeTool?: ExtensionBoundaryContext["executeTool"],
 	): Promise<BoundaryDispatchResult> {
-		const ctx = this.createContext();
 		let entries: SessionBoundaryDraft[] = [];
 		let shouldContinue = false;
 		let context = await buildContext(entries);
@@ -1063,6 +1068,14 @@ export class ExtensionRunner {
 					continue: shouldContinue,
 					context,
 				} as TurnEndEvent | AgentBeforeSettleEvent;
+				const lifetime = new AbortController();
+				const ctx = this.createToolExecutionContext((name, args, options) => {
+					if (!executeTool) throw new Error("Tool execution requires an agent session");
+					const signals = [lifetime.signal];
+					if (ctx.signal) signals.push(ctx.signal);
+					if (options?.signal) signals.push(options.signal);
+					return executeTool(name, args, { ...options, signal: AbortSignal.any(signals) });
+				});
 				try {
 					const handlerResult = (await handler(event, ctx)) as BoundaryResult | undefined;
 					if (handlerResult?.entries !== undefined) entries = handlerResult.entries;
@@ -1074,6 +1087,8 @@ export class ExtensionRunner {
 						error: err instanceof Error ? err.message : String(err),
 						stack: err instanceof Error ? err.stack : undefined,
 					});
+				} finally {
+					lifetime.abort();
 				}
 
 				try {

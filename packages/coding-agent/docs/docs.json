@@ -36,6 +36,10 @@
               "path": "sessions.md"
             },
             {
+              "title": "Preview Web Pages and PDFs",
+              "path": "visual-preview.md"
+            },
+            {
               "title": "Run Pi Safely",
               "path": "security.md"
             },

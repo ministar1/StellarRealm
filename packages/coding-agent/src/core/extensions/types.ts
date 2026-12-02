@@ -393,9 +393,9 @@ export interface ExtensionContext {
 	getSystemPrompt(): string;
 }
 
-/** Options for {@link ExtensionToolContext.executeTool}. */
+/** Options for a tool executed by an extension. */
 export interface ExecuteToolOptions {
-	/** Defaults to the calling tool's signal. */
+	/** Defaults to the current tool or boundary handler's signal. */
 	signal?: AbortSignal;
 	/** Receives partial results of the nested tool, in addition to `tool_execution_update` events. */
 	onUpdate?: AgentToolUpdateCallback;
@@ -420,6 +420,14 @@ export interface ExtensionToolContext extends ExtensionContext {
 	 * Never rejects for tool failures: unknown tools, validation errors, blocked calls, and thrown
 	 * errors come back as `isError: true`.
 	 */
+	executeTool(name: string, args: unknown, options?: ExecuteToolOptions): Promise<AgentToolCallOutcome>;
+}
+
+/** Context for turn_end and agent_before_settle handlers. */
+export interface ExtensionBoundaryContext extends ExtensionContext {
+	/** Tools available to this handler through executeTool(). */
+	readonly tools: readonly AgentTool[];
+	/** Run a tool through the session's validation and permission hooks. The handler decides which result to append. */
 	executeTool(name: string, args: unknown, options?: ExecuteToolOptions): Promise<AgentToolCallOutcome>;
 }
 
@@ -1639,9 +1647,14 @@ export interface ResolvedCommand extends RegisteredCommand {
 // Extension API
 // ============================================================================
 
-/** Handler function type for events */
 // biome-ignore lint/suspicious/noConfusingVoidType: void allows bare return statements
-export type ExtensionHandler<E, R = undefined> = (event: E, ctx: ExtensionContext) => Promise<R | void> | R | void;
+type ExtensionHandlerResult<R> = Promise<R | void> | R | void;
+
+/** Handler function type for events */
+export type ExtensionHandler<E, R = undefined, C extends ExtensionContext = ExtensionContext> = (
+	event: E,
+	ctx: C,
+) => ExtensionHandlerResult<R>;
 
 /**
  * ExtensionAPI passed to extension factory functions.
@@ -1700,13 +1713,16 @@ export interface ExtensionAPI {
 	on(event: "agent_end", handler: ExtensionHandler<AgentEndEvent>): () => void;
 	on(
 		event: "agent_before_settle",
-		handler: ExtensionHandler<AgentBeforeSettleEvent, AgentBeforeSettleEventResult>,
+		handler: ExtensionHandler<AgentBeforeSettleEvent, AgentBeforeSettleEventResult, ExtensionBoundaryContext>,
 	): () => void;
 	on(event: "agent_settled", handler: ExtensionHandler<AgentSettledEvent>): () => void;
 	on(event: "ui_prompt_start", handler: ExtensionHandler<UIPromptStartEvent>): () => void;
 	on(event: "ui_prompt_end", handler: ExtensionHandler<UIPromptEndEvent>): () => void;
 	on(event: "turn_start", handler: ExtensionHandler<TurnStartEvent>): () => void;
-	on(event: "turn_end", handler: ExtensionHandler<TurnEndEvent, TurnEndEventResult>): () => void;
+	on(
+		event: "turn_end",
+		handler: ExtensionHandler<TurnEndEvent, TurnEndEventResult, ExtensionBoundaryContext>,
+	): () => void;
 	on(event: "message_start", handler: ExtensionHandler<MessageStartEvent>): () => void;
 	on(event: "message_update", handler: ExtensionHandler<MessageUpdateEvent>): () => void;
 	on(event: "message_end", handler: ExtensionHandler<MessageEndEvent, MessageEndEventResult>): () => void;
