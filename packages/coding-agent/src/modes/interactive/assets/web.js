@@ -313,7 +313,7 @@ async function changes(file) {
 	const request = ++changesRequest;
 	const panel = byId("changes-panel");
 	panel.hidden = false;
-	byId("reference").hidden = true;
+	byId("session-panels").hidden = true;
 	const body = byId("changes");
 	body.textContent = "正在读取…";
 	try {
@@ -343,7 +343,7 @@ async function changes(file) {
 function closeChanges() {
 	changesRequest++;
 	byId("changes-panel").hidden = true;
-	byId("reference").hidden = false;
+	byId("session-panels").hidden = !state?.id;
 }
 byId("close-changes").onclick = closeChanges;
 byId("refresh-changes").onclick = () => run(() => changes());
@@ -592,7 +592,6 @@ function paintTranscript() {
 	scroller.classList.toggle("transcript", !empty);
 	byId("main").classList.toggle("new-session-view", empty);
 	byId("options").hidden = empty;
-	document.querySelector(".session-status-panel").hidden = empty;
 	let start = 0;
 	while (start < messages.length && start < drawn.length && drawn[start] === messages[start]) start++;
 	if (start !== drawn.length || messages.length !== drawn.length) {
@@ -625,6 +624,7 @@ function paintTranscript() {
 let previousSessions;
 function paint(frame) {
 	const switched = state?.id !== frame.id;
+	state = frame;
 	if (switched) {
 		closeChanges();
 		closeLocal();
@@ -633,7 +633,6 @@ function paint(frame) {
 		acknowledged = -1;
 		previousSessions = undefined;
 	}
-	state = frame;
 	localStorage.setItem(tokenKey, token);
 	byId("connect").hidden = true;
 	app.hidden = false;
@@ -756,30 +755,54 @@ byId("connect").onsubmit = (event) => {
 };
 byId("link").oninput = () => byId("link").setCustomValidity("");
 
-function setReference(open) {
-	byId("reference").dataset.open = String(open);
-	byId("handle").setAttribute("aria-expanded", String(open));
-	byId("reference-panel").inert = !open;
-}
-let drag;
-let skipReferenceClick = false;
-byId("handle").onpointerdown = (event) => {
-	drag = event.clientX;
-	skipReferenceClick = false;
-	event.currentTarget.setPointerCapture(event.pointerId);
-};
-byId("handle").onpointerup = (event) => {
-	const dx = event.clientX - drag;
-	if (Math.abs(dx) >= 32) {
-		setReference(dx < 0);
-		skipReferenceClick = true;
+function bindDrawer(drawer) {
+	const handle = drawer.querySelector(".edge-handle");
+	const panel = byId(handle.getAttribute("aria-controls"));
+	function setOpen(open) {
+		if (!open && panel.contains(document.activeElement)) handle.focus({ preventScroll: true });
+		drawer.dataset.open = String(open);
+		handle.setAttribute("aria-expanded", String(open));
+		panel.inert = !open;
 	}
-	drag = undefined;
-};
-byId("handle").onclick = () => {
-	if (!skipReferenceClick) setReference(byId("reference").dataset.open !== "true");
-	skipReferenceClick = false;
-};
+	let dragged = false;
+	handle.onpointerdown = (event) => {
+		if (!event.isPrimary || event.button !== 0) return;
+		const startX = event.clientX;
+		const width = drawer.offsetWidth;
+		const offset = drawer.dataset.open === "true" ? 0 : width;
+		dragged = false;
+		handle.setPointerCapture(event.pointerId);
+		handle.onpointermove = (move) => {
+			const x = Math.max(0, Math.min(width, offset + move.clientX - startX));
+			drawer.setAttribute("data-dragging", "");
+			drawer.style.setProperty("--drawer-offset", x + "px");
+		};
+		handle.onpointerup = (up) => {
+			const dx = up.clientX - startX;
+			dragged = Math.abs(dx) >= 32;
+			if (dragged) setOpen(dx < 0);
+		};
+		handle.onlostpointercapture = () => {
+			handle.onpointermove = handle.onpointerup = null;
+			drawer.removeAttribute("data-dragging");
+			drawer.style.removeProperty("--drawer-offset");
+		};
+	};
+	handle.onclick = (event) => {
+		if (!dragged || event.detail === 0) setOpen(drawer.dataset.open !== "true");
+		dragged = false;
+	};
+	const close = () => setOpen(false);
+	panel.querySelector("[data-close-drawer]").onclick = close;
+	drawer.onkeydown = (event) => {
+		if (event.key !== "Escape") return;
+		event.stopPropagation();
+		close();
+	};
+	return close;
+}
+const closeReference = bindDrawer(byId("reference"));
+bindDrawer(byId("status-drawer"));
 byId("group").onclick = () => {
 	const list = byId("sessions");
 	list.hidden = !list.hidden;
@@ -828,7 +851,6 @@ document.addEventListener("click", (event) => {
 		directory: () => directory(),
 		projects,
 		changes: () => changes(),
-		reference: () => setReference(false),
 		commands: commandMenu,
 		options: optionsMenu,
 	};
@@ -906,7 +928,7 @@ document.addEventListener("keydown", (event) => {
 		if (sheetMode === "commands") closeLocal();
 		else run(commandMenu);
 	}
-	if (event.key === "Escape" && !sheet.open) setReference(false);
+	if (event.key === "Escape" && !sheet.open) closeReference();
 });
 async function attach(files) {
 	const id = state?.id;

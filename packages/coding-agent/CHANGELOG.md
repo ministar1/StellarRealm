@@ -11,7 +11,7 @@
 
 ### Added
 
-- Restored the p2 desktop chat, project sidebar, settings and change previews as a Chinese browser frontend for the live StellarRealm session. Use `--web` at startup or `/web` within a session. The browser and terminal share the draft, model, project and session history, including output speed in `tps`.
+- Restored the p2 desktop chat, project sidebar, settings and change previews as a Chinese browser frontend for the live StellarRealm session. Use `--web` at startup or `/web` within a session. The browser and terminal share the draft, model, project and session history. The bottom-right session status panel shows the terminal metrics, including output speed in `tps`, and can be collapsed independently of the command reference.
 - Added `screenshot_web` and `preview_pdf` for trusted local projects. Configured pages can be rendered automatically after changes and inspected in the next model request. [Visual preview](docs/visual-preview.md)
 - Added a collapsible project session sidebar with Chinese navigation hints to fullscreen mode. Press `F6` to choose a session or `Alt+S` to toggle the sidebar.
 - Added **Startup updates** under `/settings` → **Notices** (`notices.updates`) to turn off automatic changelogs and update notices. Use `/changelog` to view Pi's release history on demand.

@@ -314,6 +314,7 @@ textarea.input {
 	color: var(--bad);
 }
 .app {
+	--edge-width: clamp(15rem, 22vw, 22rem);
 	display: flex;
 	height: 100%;
 	background: var(--bg);
@@ -335,61 +336,8 @@ textarea.input {
 .chat-view {
 	display: contents;
 }
-.chat:has(.session-status-panel:not([hidden])) {
-	container: session-chat / inline-size;
-	--status-width: calc(15rem + var(--row));
-}
-.session-status-panel {
-	flex: none;
-	max-height: min(18%, 6rem);
-	overflow: auto;
-	overscroll-behavior: contain;
-	padding: var(--s1) var(--x);
-	border-bottom: 1px solid var(--line);
-	font-size: var(--fs-xs);
-}
-.session-status-panel dl {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
-	gap: var(--s1) var(--s4);
-	margin: 0;
-}
-.session-status-panel dl > div {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: var(--s2);
-}
-.session-status-panel dt {
-	flex: none;
-	color: var(--muted);
-}
-.session-status-panel dd {
-	min-width: 0;
-	margin: 0;
-	font-family: var(--mono);
-	text-align: end;
-	overflow-wrap: anywhere;
-}
-@container session-chat (min-width: 850px) {
-	.session-status-panel {
-		position: absolute;
-		inset-block-start: 0;
-		inset-inline-end: 0;
-		width: var(--status-width);
-		max-height: 100%;
-		padding: var(--s3) var(--x);
-		padding-inline-end: calc(var(--row) + var(--s2));
-		border-bottom: 0;
-	}
-	.session-status-panel dl {
-		grid-template-columns: 1fr;
-		gap: var(--s2);
-	}
-	.transcript,
-	.dock {
-		margin-inline-end: var(--status-width);
-	}
+.app:has(.session-panels:not([hidden]) .status-drawer[data-open="true"]) .chat {
+	margin-inline-end: calc(var(--edge-width) + var(--row));
 }
 .drawer {
 	position: fixed;
@@ -1169,28 +1117,84 @@ textarea.input {
 	}
 }
 
-.command-reference {
+.session-panels {
 	position: fixed;
 	z-index: 21;
 	inset: 0 0 0 auto;
-	width: min(22rem, calc(100% - var(--row)));
-	transform: translateX(var(--reference-offset, 100%));
+	display: grid;
+	grid-template-rows: minmax(0, 1fr) auto;
+	width: min(var(--edge-width), calc(100% - var(--row)));
+	pointer-events: none;
+}
+.edge-drawer {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	transform: translateX(var(--drawer-offset, 100%));
 	transition: transform 160ms ease-out;
+	pointer-events: auto;
 }
-.command-reference[data-open="true"] {
-	--reference-offset: 0px;
+.edge-drawer[data-open="true"] {
+	--drawer-offset: 0px;
 }
-.command-reference[data-dragging] {
+.edge-drawer[data-dragging] {
 	transition: none;
 }
-.command-reference aside {
+.command-reference {
+	grid-area: 1 / 1;
+}
+.session-panels:has(.status-drawer[data-open="false"]) .command-reference {
+	grid-row: 1 / -1;
+}
+.status-drawer {
+	grid-area: 2 / 1;
+	max-height: calc(50dvh - var(--row) / 2 - var(--s2));
+}
+.edge-drawer > aside {
 	display: flex;
-	height: 100%;
+	flex: 1 1 auto;
 	flex-direction: column;
+	min-height: 0;
 	border-left: 1px solid var(--line);
 	background: var(--bg);
 }
-.command-reference-handle {
+.status-drawer > aside {
+	border-top: 1px solid var(--line);
+	border-top-left-radius: var(--radius);
+}
+.status-drawer .sheet-head {
+	min-height: var(--control);
+}
+.status-drawer h2 {
+	font-size: var(--fs-md);
+}
+.status-fields {
+	margin: 0;
+	padding: var(--s2) var(--x) var(--s3);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	font-size: var(--fs-sm);
+}
+.status-fields > div {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: baseline;
+	gap: var(--s3);
+}
+.status-fields > div + div {
+	margin-top: var(--s1);
+}
+.status-fields dt {
+	color: var(--muted);
+}
+.status-fields dd {
+	margin: 0;
+	font: var(--fs-code) / 1.5 var(--mono);
+	text-align: end;
+	overflow-wrap: anywhere;
+}
+.edge-handle {
 	position: absolute;
 	right: 100%;
 	top: 50%;
@@ -1205,9 +1209,13 @@ textarea.input {
 	border-right: 0;
 	border-radius: var(--radius) 0 0 var(--radius);
 	user-select: none;
+	touch-action: none;
 	cursor: grab;
 }
-.command-reference-handle:active {
+.command-reference > .edge-handle {
+	top: 50dvh;
+}
+.edge-handle:active {
 	cursor: grabbing;
 }
 .command-reference-row {
@@ -1236,12 +1244,12 @@ textarea.input {
 }
 @media (hover: hover) {
 	.command-reference-row:hover,
-	.command-reference-handle:hover {
+	.edge-handle:hover {
 		background: var(--hover);
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.command-reference {
+	.edge-drawer {
 		transition: none;
 	}
 }
