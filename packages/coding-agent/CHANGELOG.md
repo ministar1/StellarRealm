@@ -11,7 +11,7 @@
 
 ### Added
 
-- Restored the p2 desktop chat, project sidebar, settings and change previews as a Chinese browser frontend for the live StellarRealm session. Use `--web` at startup or `/web` within a session. The browser and terminal share the draft, model, project and session history. The bottom-right session status panel shows the terminal metrics, including output speed in `tps`, and can be collapsed independently of the command reference.
+- Restored the p2 desktop chat, project sidebar, settings and change previews as a Chinese browser frontend for the live StellarRealm session. Use `--web` at startup or `/web` within a session. The browser and terminal share the draft, model, project and session history. The bottom-right session status panel shows the terminal metrics, including output speed in `tps`, and can be collapsed.
 - Added `screenshot_web` and `preview_pdf` for trusted local projects. Configured pages can be rendered automatically after changes and inspected in the next model request. [Visual preview](docs/visual-preview.md)
 - Added a collapsible project session sidebar with Chinese navigation hints to fullscreen mode. Press `F6` to choose a session or `Alt+S` to toggle the sidebar.
 - Added **Startup updates** under `/settings` → **Notices** (`notices.updates`) to turn off automatic changelogs and update notices. Use `/changelog` to view Pi's release history on demand.
@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- The web session menu shows a persistent session report and searchable, selectable tree entries and fork messages. Removed the command reference drawer from the chat.
 - The web project picker skips unavailable working directories and old runtime-test projects. Runtime tests now keep their session history in a temporary profile.
 - Fixed WSL detection in terminals that start the shell without the WSL environment variables (for example from a systemd user service): the Windows keybinding defaults (`alt+v` image paste, `ctrl+q` follow-up) and the footer's branch polling for repos under `/mnt/<drive>` now apply there too, because all WSL checks share one detection that falls back to `/proc/version`.
 - Fixed HTML export dropping the `$` from the session cost and altering the embedded highlight.js, because `$$` and `$&` in inserted files were expanded as replacement patterns ([#12608](https://github.com/earendil-works/pi/issues/12608), [#12609](https://github.com/earendil-works/pi/pull/12609) by [@acmerfight](https://github.com/acmerfight))

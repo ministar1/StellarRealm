@@ -36,6 +36,19 @@ class UserMessageList implements Component {
 		this.selectedIndex = initialIndex >= 0 ? initialIndex : Math.max(0, messages.length - 1);
 	}
 
+	getChoices() {
+		return this.messages.map((message, index) => ({
+			value: message.id,
+			label: message.text,
+			selected: index === this.selectedIndex,
+			description: uiText`  Message ${index + 1} of ${this.messages.length}`.trim(),
+		}));
+	}
+
+	choose(id: string): void {
+		if (this.messages.some((message) => message.id === id)) this.onSelect?.(id);
+	}
+
 	invalidate(): void {
 		// No cached state to invalidate currently
 	}
@@ -131,6 +144,7 @@ export class UserMessageSelectorComponent extends Container {
 		onSelect: (entryId: string) => void,
 		onCancel: () => void,
 		initialSelectedId?: string,
+		cancelWhenEmpty = true,
 	) {
 		super();
 
@@ -163,7 +177,7 @@ export class UserMessageSelectorComponent extends Container {
 		this.addChild(new DynamicBorder());
 
 		// Auto-cancel if no messages
-		if (messages.length === 0) {
+		if (cancelWhenEmpty && messages.length === 0) {
 			setTimeout(() => onCancel(), 100);
 		}
 	}

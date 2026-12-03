@@ -8,6 +8,7 @@ import {
 	type Keybinding,
 	Spacer,
 	sliceByColumn,
+	stripTerminalSequences,
 	Text,
 	truncateToWidth,
 	visibleWidth,
@@ -627,6 +628,23 @@ class TreeList implements Component {
 
 	getSearchQuery(): string {
 		return this.searchQuery;
+	}
+
+	getChoices() {
+		// The active leaf can be a bookkeeping entry hidden by the current filter.
+		const current = this.filteredNodes.findLast(({ node }) => this.activePathIds.has(node.entry.id));
+		return this.filteredNodes.map(({ node, indent, showConnector, isLast, isVirtualRootChild }, index) => ({
+			value: node.entry.id,
+			label: stripTerminalSequences((node.label ? `[${node.label}] ` : "") + this.getEntryDisplayText(node, false)),
+			depth: this.multipleRoots ? Math.max(0, indent - 1) : indent,
+			branch: showConnector && !isVirtualRootChild ? (isLast ? "└─" : "├─") : undefined,
+			currentNode: node === current?.node,
+			selected: index === this.selectedIndex,
+		}));
+	}
+
+	choose(id: string): void {
+		if (this.filteredNodes.some(({ node }) => node.entry.id === id)) this.onSelect?.(id);
 	}
 
 	getSelectedNode(): SessionTreeNode | undefined {
@@ -1370,6 +1388,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
 		onLabelChange?: (entryId: string, label: string | undefined) => void,
 		initialSelectedId?: string,
 		initialFilterMode?: FilterMode,
+		cancelWhenEmpty = true,
 	) {
 		super();
 
@@ -1400,7 +1419,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
 		this.addChild(new Spacer(1));
 		this.addChild(new DynamicBorder());
 
-		if (tree.length === 0) {
+		if (cancelWhenEmpty && tree.length === 0) {
 			setTimeout(() => onCancel(), 100);
 		}
 	}

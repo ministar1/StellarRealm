@@ -72,14 +72,8 @@ import { type AgentSession, type AgentSessionEvent, parseSkillBlock } from "../.
 import { type AgentSessionRuntime, SessionImportFileNotFoundError } from "../../core/agent-session-runtime.ts";
 import type { AgentSessionRuntimeDiagnostic } from "../../core/agent-session-services.ts";
 import { formatNoModelsAvailableMessage } from "../../core/auth-guidance.ts";
-import {
-	CACHE_TTL_MS,
-	type CacheMiss,
-	collectCacheMisses,
-	computeCacheWaste,
-	detectCacheMiss,
-} from "../../core/cache-stats.ts";
-import { formatCacheWarmingStatus, formatCacheWarmingUsage } from "../../core/cache-warmer.ts";
+import { CACHE_TTL_MS, type CacheMiss, collectCacheMisses, detectCacheMiss } from "../../core/cache-stats.ts";
+import { formatCacheWarmingUsage } from "../../core/cache-warmer.ts";
 import { findExtensionStackMatches, recordCrash, takeUnnotifiedCrash } from "../../core/crash-log.ts";
 import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "../../core/defaults.ts";
 import type {
@@ -132,7 +126,6 @@ import { getSourcePackageKey, type SourceInfo } from "../../core/source-info.ts"
 import { withBuiltInRenderers } from "../../core/tools/renderers/index.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core/trust-manager.ts";
-import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import { addMcpServerConfig } from "../../extensions/mcp/config.ts";
 import { getChangelogPath, getNewEntries, normalizeChangelogLinks, parseChangelog } from "../../utils/changelog.ts";
 import { copyToClipboard, readClipboardFilePaths, readClipboardText } from "../../utils/clipboard.ts";
@@ -148,7 +141,7 @@ import { stripBom } from "../../utils/text.ts";
 import { ensureTool, type ToolStatus } from "../../utils/tools-manager.ts";
 import { hasWebUi, uiText } from "../../utils/ui-text.ts";
 import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
-import { dialogList, dialogText, type WebAction, webHistory, webMessage } from "../web/session-view.ts";
+import { dialogKind, dialogList, dialogText, type WebAction, webHistory, webMessage } from "../web/session-view.ts";
 import { WebTerminal } from "../web/web-terminal.ts";
 import { browseDirectory, listProjectSessions, saveAttachment, workspaceChanges } from "../web/workspace.ts";
 import { reportBug } from "./bug-report.ts";
@@ -183,6 +176,7 @@ import {
 import { piLogoLines, piWordmark, supportsPiLogo } from "./components/pi-logo.ts";
 import { createLoginMenuSelector } from "./components/radius-login-selector.ts";
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.ts";
+import { SessionInfoComponent } from "./components/session-info.ts";
 import { getSessionPathKey, SessionSelectorComponent } from "./components/session-selector.ts";
 import { SessionSidebar } from "./components/session-sidebar.ts";
 import { SettingsSelectorComponent } from "./components/settings-selector.ts";
@@ -3487,16 +3481,7 @@ export class InteractiveMode {
 		const { component, list } = dialog ?? {};
 		const choices = list?.getChoices();
 		const { steering, followUp } = this.getAllQueuedMessages();
-		const kind =
-			component instanceof SettingsSelectorComponent
-				? "settings"
-				: component instanceof ModelSelectorComponent
-					? "model"
-					: component instanceof ThinkingSelectorComponent
-						? "thinking"
-						: component instanceof SessionSelectorComponent
-							? "sessions"
-							: "prompt";
+		const kind = dialogKind(component);
 		return {
 			id: manager.getSessionId(),
 			leaf: manager.getLeafId(),
@@ -3522,7 +3507,7 @@ export class InteractiveMode {
 					text:
 						component instanceof ExtensionSelectorComponent
 							? component.description
-							: !choices?.length || kind === "prompt"
+							: kind === "prompt" || (!choices?.length && kind !== "tree" && kind !== "fork")
 								? dialogText(component.render(Math.min(100, this.ui.terminal.columns)))
 								: undefined,
 					settingsList: component instanceof SettingsSelectorComponent && list instanceof TuiLayouts.SettingsList,
@@ -3567,6 +3552,8 @@ export class InteractiveMode {
 							.filter(
 								(child) => child instanceof Markdown || child instanceof Text || child instanceof ThemedText,
 							);
+						const info = additions.find((child) => child instanceof SessionInfoComponent);
+						if (info) return { sessionInfo: info.sections };
 						const output = dialogText(additions.flatMap((child) => child.render(100)));
 						if (output && action.value !== "/web") this.notifyWeb(output);
 					}
@@ -6082,7 +6069,7 @@ export class InteractiveMode {
 	private showUserMessageSelector(): void {
 		const userMessages = this.session.getUserMessagesForForking();
 
-		if (userMessages.length === 0) {
+		if (userMessages.length === 0 && !hasWebUi()) {
 			this.showStatus(uiText("No messages to fork from"));
 			return;
 		}
@@ -6112,6 +6099,7 @@ export class InteractiveMode {
 					this.ui.requestRender();
 				},
 				initialSelectedId,
+				false,
 			);
 			return { component: selector, focus: selector.getMessageList() };
 		});
@@ -6143,7 +6131,7 @@ export class InteractiveMode {
 		const realLeafId = this.sessionManager.getLeafId();
 		const initialFilterMode = this.settingsManager.getTreeFilterMode();
 
-		if (tree.length === 0) {
+		if (tree.length === 0 && !hasWebUi()) {
 			this.showStatus(uiText("No entries in session"));
 			return;
 		}
@@ -6274,6 +6262,7 @@ export class InteractiveMode {
 				},
 				initialSelectedId,
 				initialFilterMode,
+				false,
 			);
 			selector.onCopy = async (text) => {
 				if (!text) {
@@ -7312,83 +7301,8 @@ export class InteractiveMode {
 	}
 
 	private handleSessionCommand(): void {
-		const stats = this.session.getSessionStats();
-		const sessionName = this.sessionManager.getSessionName();
-		const entries = this.sessionManager.getEntries();
-		const cacheWaste = computeCacheWaste(entries, this.session.modelRuntime);
-
-		// Cost/token totals per provider/model actually used (e.g. OpenRouter `auto`
-		// resolves to a concrete responseModel). Usage without model attribution is
-		// grouped separately so the breakdown reconciles with the session total.
-		const usageBreakdown = getUsageCostBreakdown(entries);
-
-		// Snapshot the stats; the text is built on demand so it follows theme changes.
-		const cacheWarmingStatus = this.session.cacheWarmingStatus;
-		const cacheWarmingMode = this.settingsManager.getCacheWarmingMode();
-		const model = this.session.model;
-		const selectedModelKey = `${model?.provider}/${model?.id}`;
-		const renderInfo = (): string => {
-			let info = `${theme.bold(uiText("Session Info"))}\n\n`;
-			if (sessionName) {
-				info += `${theme.fg("dim", uiText("Name:"))} ${sessionName}\n`;
-			}
-			info += `${theme.fg("dim", uiText("File:"))} ${stats.sessionFile ?? uiText("In-memory")}\n`;
-			info += `${theme.fg("dim", uiText("ID:"))} ${stats.sessionId}\n\n`;
-			info += `${theme.bold(uiText("Messages"))}\n`;
-			info += `${theme.fg("dim", uiText("Total:"))} ${stats.totalMessages}\n`;
-			info += `${theme.fg("dim", uiText("User:"))} ${stats.userMessages}\n`;
-			info += `${theme.fg("dim", uiText("Assistant:"))} ${stats.assistantMessages}\n`;
-			info += uiText`${theme.fg("dim", uiText("Tools:"))} ${stats.toolCalls} calls, ${stats.toolResults} results\n\n`;
-			info += `${theme.bold(uiText("Tokens"))}\n`;
-			// "Input" is the full prompt volume. With cache activity, split it into
-			// cached (served from cache) vs uncached (everything else) - the only
-			// provider-independent split. Cache writes, where reported, are a detail
-			// of the uncached portion.
-			const { input, cacheRead, cacheWrite } = stats.tokens;
-			const promptTokens = input + cacheRead + cacheWrite;
-			info += `${theme.fg("dim", uiText("Input:"))} ${promptTokens.toLocaleString()}\n`;
-			if (promptTokens > 0 && (cacheRead > 0 || cacheWrite > 0)) {
-				const hitRate = theme.fg("dim", `(${((cacheRead / promptTokens) * 100).toFixed(1)}%)`);
-				info += `  ${theme.fg("dim", uiText("Cached:"))} ${cacheRead.toLocaleString()} ${hitRate}\n`;
-				const written =
-					cacheWrite > 0 ? ` ${theme.fg("dim", uiText`(${cacheWrite.toLocaleString()} written to cache)`)}` : "";
-				info += `  ${theme.fg("dim", uiText("Uncached:"))} ${(input + cacheWrite).toLocaleString()}${written}\n`;
-			}
-			info += `${theme.fg("dim", uiText("Output:"))} ${stats.tokens.output.toLocaleString()}\n`;
-			info += `${theme.fg("dim", uiText("Total:"))} ${stats.tokens.total.toLocaleString()}\n`;
-
-			info += `\n${theme.bold(uiText("Cache Warming"))}\n`;
-			info += `${theme.fg("dim", uiText("Mode:"))} ${uiText(cacheWarmingMode)}\n`;
-			info += `${theme.fg("dim", uiText("Status:"))} ${cacheWarmingStatus ? formatCacheWarmingStatus(cacheWarmingStatus) : uiText("Inactive (cache warming unavailable)")}\n`;
-			const decision = cacheWarmingStatus?.decision;
-			if (decision?.economicsAvailable) {
-				info += `${theme.fg("dim", uiText("Cache miss penalty:"))} $${decision.missCost.toFixed(3)}\n`;
-				info += `${theme.fg("dim", uiText("Refresh cost:"))} $${decision.warmCost.toFixed(3)}\n`;
-			}
-
-			if (stats.cost > 0 || cacheWaste.missedTokens > 0) {
-				info += `\n${theme.bold(uiText("Cost"))}\n`;
-				info += `${theme.fg("dim", uiText("Total:"))} $${stats.cost.toFixed(3)}`;
-				// A single entry repeats the total, unless it names a model other than the selected one.
-				if (usageBreakdown.length > 1 || usageBreakdown[0]?.key !== selectedModelKey) {
-					for (const entry of usageBreakdown) {
-						info += `\n  ${theme.fg("dim", `${entry.key}:`)} $${entry.cost.toFixed(3)} ${theme.fg("dim", uiText`(${formatTokens(entry.tokens)} tokens)`)}`;
-					}
-				}
-				if (cacheWaste.missedTokens > 0) {
-					const missLabel = cacheWaste.missCount === 1 ? "1 miss" : uiText`${cacheWaste.missCount} misses`;
-					const detail = uiText`${cacheWaste.missedTokens.toLocaleString()} tokens, ${missLabel}`;
-					info +=
-						cacheWaste.missedCost >= 0.0001
-							? `\n${theme.fg("dim", uiText("Cache Re-billed:"))} $${cacheWaste.missedCost.toFixed(3)} ${theme.fg("dim", `(${detail})`)}`
-							: `\n${theme.fg("dim", uiText("Cache Re-billed:"))} ${detail}`;
-				}
-			}
-			return info;
-		};
-
 		this.chatContainer.addChild(new Spacer(1));
-		this.chatContainer.addChild(new ThemedText(renderInfo, 1, 0));
+		this.chatContainer.addChild(new SessionInfoComponent(this.session));
 		this.ui.requestRender();
 	}
 

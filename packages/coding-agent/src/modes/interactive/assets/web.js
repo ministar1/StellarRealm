@@ -141,6 +141,8 @@ new ResizeObserver(() => {
 
 function layoutSheet(mode, title, settings = false) {
 	sheetMode = mode;
+	sheet.dataset.kind = mode;
+	sheetBody.onkeydown = null;
 	byId("sheet-title").textContent = title;
 	sheet.classList.toggle("settings-window", settings);
 	sheetBody.replaceChildren();
@@ -180,7 +182,7 @@ function navKeys(event, container, activateFirst = false) {
 		rows[0].click();
 	}
 }
-function searchList(container, rows, placeholder) {
+function searchList(container, rows, placeholder, emptyText) {
 	const search = el("input", "input");
 	search.type = "search";
 	search.placeholder = placeholder;
@@ -193,6 +195,14 @@ function searchList(container, rows, placeholder) {
 				.filter((row) => !q || (row.label + " " + (row.description || "")).toLocaleLowerCase().includes(q))
 				.map((row) => {
 					const item = button("", row.run);
+					if (row.depth !== undefined) item.style.setProperty("--tree-depth", row.depth);
+					if (row.branch) {
+						const connector = el("i", "tree-connector", row.branch);
+						connector.setAttribute("aria-hidden", "true");
+						item.append(connector);
+					}
+					if (row.currentNode) item.setAttribute("aria-current", "step");
+					if (row.selected) item.dataset.selected = "";
 					item.append(el("span", "", row.label));
 					if (row.help) {
 						const line = el("div", "setting-option");
@@ -203,6 +213,7 @@ function searchList(container, rows, placeholder) {
 					return item;
 				}),
 		);
+		if (emptyText && !list.childElementCount) list.append(el("p", "muted", emptyText));
 	};
 	search.oninput = draw;
 	container.append(search, list);
@@ -211,13 +222,27 @@ function searchList(container, rows, placeholder) {
 	search.focus();
 }
 
+async function sendEditorAction(type, value, id) {
+	const result = await action(type, { value }, id);
+	if (!result?.sessionInfo || state.id !== id || state.dialog) return;
+	const sections = result.sessionInfo;
+	layoutSheet("info", sections[0].title);
+	for (const [index, section] of sections.entries()) {
+		if (index > 0) sheetBody.append(el("h3", "", section.title));
+		const fields = el("dl", "info-fields");
+		for (const [label, value] of section.rows) fields.append(el("dt", "", label), el("dd", "", value));
+		sheetBody.append(fields);
+	}
+	byId("close").focus();
+}
+
 async function command(value) {
 	const id = state?.id;
 	if (!id) return;
 	await flushDraft();
 	if (state.id !== id) return;
 	closeLocal();
-	return action("command", { value }, id);
+	return sendEditorAction("command", value, id);
 }
 async function commandMenu() {
 	const options = await action("complete", { value: "/" });
@@ -406,11 +431,17 @@ function paintDialog(dialog) {
 	const restoreSwitchFocus =
 		sheetBody.contains(document.activeElement) && document.activeElement.matches(".setting-switch");
 	const settings = dialog.kind === "settings";
-	const title =
-		{ settings: "设置", model: "选择模型", thinking: "思考强度", sessions: "切换会话", prompt: "StellarRealm" }[
-			dialog.kind
-		] || "StellarRealm";
-	layoutSheet("session", title, settings && dialog.settingsList);
+	const messagePicker = dialog.kind === "tree" || dialog.kind === "fork";
+	const titles = {
+		settings: "设置",
+		model: "选择模型",
+		thinking: "思考强度",
+		sessions: "切换会话",
+		tree: "会话树",
+		fork: "从消息创建分支",
+	};
+	layoutSheet("session", titles[dialog.kind] || "StellarRealm", settings && dialog.settingsList);
+	sheet.dataset.kind = dialog.kind;
 	dialogId = dialog.id;
 	choicesSignature = sig;
 	const choose = (value) => action("choose", { value }, state.id, dialog.id);
@@ -444,21 +475,33 @@ function paintDialog(dialog) {
 		return;
 	}
 	if (dialog.text) sheetBody.append(el("pre", "prompt-text", dialog.text));
+	if (messagePicker && !dialog.choices.length) {
+		const empty = dialog.kind === "fork" ? "没有可用于创建分支的用户消息。" : "当前没有可显示的会话节点。";
+		sheetBody.append(el("p", "muted", empty));
+		byId("close").focus();
+		return;
+	}
+	if (dialog.kind === "fork") {
+		sheetBody.append(el("p", "muted small", "选择的消息会放入新会话的输入框，此前的对话将一同保留。"));
+	}
 	if (dialog.choices?.length) {
 		searchList(
 			sheetBody,
 			dialog.choices.map((item) => ({
-				label: item.label,
-				description: item.current || item.description,
+				...item,
+				description: item.currentNode ? "当前位置" : item.current || item.description,
 				help: settings && item.description,
 				run: () => choose(item.value),
 			})),
-			"查找选项",
+			messagePicker ? "查找消息" : "查找选项",
+			messagePicker ? "没有匹配的记录" : undefined,
 		);
 		if (previous) {
 			const input = sheetBody.querySelector("input");
 			input.value = previous;
 			input.dispatchEvent(new Event("input"));
+		} else if (messagePicker) {
+			sheetBody.querySelector("button[data-selected]")?.focus();
 		}
 	}
 	if (!dialog.choices?.length || dialog.kind === "prompt") {
@@ -495,6 +538,7 @@ document.addEventListener("compositionend", (event) => {
 });
 sheet.addEventListener("keydown", (event) => {
 	if (sheetMode !== "session" || !state?.dialog || state.dialog.choices?.length || event.isComposing) return;
+	if (!sheetBody.querySelector(".prompt-actions")) return;
 	const key = {
 		ArrowUp: "\x1b[A",
 		ArrowDown: "\x1b[B",
@@ -799,9 +843,7 @@ function bindDrawer(drawer) {
 		event.stopPropagation();
 		close();
 	};
-	return close;
 }
-const closeReference = bindDrawer(byId("reference"));
 bindDrawer(byId("status-drawer"));
 byId("group").onclick = () => {
 	const list = byId("sessions");
@@ -867,7 +909,7 @@ async function submit(followUp = false) {
 	byId("completions").hidden = true;
 	try {
 		await enqueue(async () => {
-			await action(followUp ? "followUp" : "submit", { value: text }, id);
+			await sendEditorAction(followUp ? "followUp" : "submit", text, id);
 			acknowledged = Math.max(acknowledged, version);
 		});
 	} catch (error) {
@@ -928,7 +970,6 @@ document.addEventListener("keydown", (event) => {
 		if (sheetMode === "commands") closeLocal();
 		else run(commandMenu);
 	}
-	if (event.key === "Escape" && !sheet.open) closeReference();
 });
 async function attach(files) {
 	const id = state?.id;

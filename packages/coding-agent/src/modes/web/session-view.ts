@@ -5,6 +5,10 @@ import type { SessionManager } from "../../core/session-manager.ts";
 import { ExtensionSelectorComponent } from "../interactive/components/extension-selector.ts";
 import { ModelSelectorComponent } from "../interactive/components/model-selector.ts";
 import { SessionSelectorComponent } from "../interactive/components/session-selector.ts";
+import { SettingsSelectorComponent } from "../interactive/components/settings-selector.ts";
+import { ThinkingSelectorComponent } from "../interactive/components/thinking-selector.ts";
+import { TreeSelectorComponent } from "../interactive/components/tree-selector.ts";
+import { UserMessageSelectorComponent } from "../interactive/components/user-message-selector.ts";
 
 type Block =
 	| { type: "text" | "thinking" | "code"; text: string }
@@ -85,15 +89,22 @@ export function webHistory(manager: SessionManager, hideThinking: boolean, showI
 	return { id: manager.getSessionId(), leaf: manager.getLeafId(), hideThinking, showImages, messages };
 }
 
+export function dialogKind(component?: Component) {
+	if (component instanceof SettingsSelectorComponent) return "settings";
+	if (component instanceof ModelSelectorComponent) return "model";
+	if (component instanceof ThinkingSelectorComponent) return "thinking";
+	if (component instanceof SessionSelectorComponent) return "sessions";
+	if (component instanceof TreeSelectorComponent && component.capturesViewportInput) return "tree";
+	if (component instanceof UserMessageSelectorComponent) return "fork";
+	return "prompt";
+}
+
 export function dialogList(
 	component: Component | null,
-):
-	| SelectList
-	| SettingsList
-	| ModelSelectorComponent
-	| SessionSelectorComponent
-	| ExtensionSelectorComponent
-	| undefined {
+): (Component & Pick<SelectList, "getChoices" | "choose">) | undefined {
+	if (component instanceof TreeSelectorComponent)
+		return component.capturesViewportInput ? component.getTreeList() : undefined;
+	if (component instanceof UserMessageSelectorComponent) return component.getMessageList();
 	if (component instanceof SettingsList)
 		return component.activeSubmenu ? dialogList(component.activeSubmenu) : component;
 	if (
