@@ -1,0 +1,53 @@
+name: Retry Nix macOS runner
+
+on:
+  workflow_run:
+    workflows: [Nix]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.path == '.github/workflows/nix.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - name: Retry the macOS job once if GitHub could not allocate a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          run="$repo/actions/runs/$RUN_ID"
+          candidate=$(gh api "$run/attempts/1/jobs?per_page=100" --jq '
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")]
+            | select(length == 1) | .[0]
+            | select(.name == "build (macos-latest, aarch64-darwin)" and .conclusion == "cancelled"
+                     and .runner_name == "" and (.steps | length) == 0)
+            | [.id, (.check_run_url | split("/") | last)] | @tsv')
+          if [[ -z "$candidate" ]]; then
+            echo "No isolated macOS runner allocation failure."
+            exit 0
+          fi
+          read -r job_id check_id <<< "$candidate"
+          capacity=$(gh api "$repo/check-runs/$check_id/annotations?per_page=100" --jq '
+            any(.[]; .message | contains("The job was not acquired by Runner of type hosted"))
+            and any(.[]; .message | contains("Due to capacity constraints, jobs targeting macOS arm64 runners"))')
+          if [[ "$capacity" != true ]]; then
+            echo "GitHub did not report a macOS arm64 capacity issue."
+            exit 0
+          fi
+          # A maintainer may already have rerun the failed job.
+          attempt=$(gh api "$run" --jq 'select(.status == "completed" and .conclusion == "failure") | .run_attempt')
+          if [[ "$attempt" == 1 ]]; then
+            gh api --method POST "$repo/actions/jobs/$job_id/rerun"
+            echo "Requested a retry for macOS job $job_id."
+          fi

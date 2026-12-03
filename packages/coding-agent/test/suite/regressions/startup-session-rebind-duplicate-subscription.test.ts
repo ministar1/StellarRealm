@@ -1,31 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
-import { SessionManager } from "../../../src/core/session-manager.ts";
-import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
-
-type RebindContext = {
-	session: { sessionManager: SessionManager };
-	webAttachments: Map<string, unknown>;
-	unsubscribe?: () => void;
-	applyRuntimeSettings: () => void;
-	programStatus: { reset(): void };
-	renderCurrentSessionState: () => void;
-	bindCurrentSessionExtensions: () => Promise<void>;
-	subscribeToAgent: () => void;
-	updateAvailableProviderCount: () => Promise<void>;
-	updateEditorBorderColor: () => void;
-	updateTerminalTitle: () => void;
-};
-
-type InteractiveModePrototype = {
-	rebindCurrentSession(this: RebindContext, options?: { renderBeforeBind?: boolean }): Promise<void>;
-};
-
-const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { createHarness } from "../harness.ts";
+import { createInteractiveHarness } from "../interactive-harness.ts";
 
 describe("overlapping startup and replacement session rebinds", () => {
 	it("does not subscribe from the stale startup rebind", async () => {
-		const startupSession = { sessionManager: SessionManager.inMemory() };
-		const replacementSession = { sessionManager: SessionManager.inMemory() };
+		const { mode, runtime } = await createInteractiveHarness();
+		const replacement = await createHarness();
+		onTestFinished(replacement.cleanup);
 		let resolveStartupBind!: () => void;
 		let resolveReplacementBind!: () => void;
 
@@ -40,27 +21,18 @@ describe("overlapping startup and replacement session rebinds", () => {
 		const updateTerminalTitle = vi.fn();
 		let bindCount = 0;
 
-		const context: RebindContext = {
-			session: startupSession,
-			webAttachments: new Map(),
-			applyRuntimeSettings: () => {},
-			programStatus: { reset: () => {} },
-			renderCurrentSessionState: () => {},
-			bindCurrentSessionExtensions: () => {
-				bindCount += 1;
-				return bindCount === 1 ? startupBind : replacementBind;
-			},
-			subscribeToAgent,
-			updateAvailableProviderCount: async () => {},
-			updateEditorBorderColor: () => {},
-			updateTerminalTitle,
+		mode["bindCurrentSessionExtensions"] = () => {
+			bindCount += 1;
+			return bindCount === 1 ? startupBind : replacementBind;
 		};
+		mode["subscribeToAgent"] = subscribeToAgent;
+		mode["updateTerminalTitle"] = updateTerminalTitle;
 
-		const startupRebind = interactiveModePrototype.rebindCurrentSession.call(context);
+		const startupRebind = mode["rebindCurrentSession"]();
 		expect(bindCount).toBe(1);
 
-		context.session = replacementSession;
-		const replacementRebind = interactiveModePrototype.rebindCurrentSession.call(context, {
+		vi.spyOn(runtime, "session", "get").mockReturnValue(replacement.session);
+		const replacementRebind = mode["rebindCurrentSession"]({
 			renderBeforeBind: true,
 		});
 

@@ -1,10 +1,11 @@
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { Container, Text } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
-import type { AgentSession, AgentSessionEvent } from "../../../src/core/agent-session.ts";
+import type { AgentSessionEvent } from "../../../src/core/agent-session.ts";
 import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 import { createHarness, createTestUiContext } from "../harness.ts";
+import { createInteractiveHarness } from "../interactive-harness.ts";
 
 type LoadedResourcesResult<T> = { [K in keyof T]: T[K] } & { diagnostics: [] };
 
@@ -36,20 +37,6 @@ type LoadedResourcesContext = {
 	formatDisplayPath: (resourcePath: string) => string;
 	formatContextPath: (resourcePath: string) => string;
 	getBuiltInCommandConflictDiagnostics: (extensionRunner: LoadedResourcesContext["session"]["extensionRunner"]) => [];
-};
-
-type RebindContext = {
-	session: AgentSession;
-	webAttachments: Map<string, unknown>;
-	unsubscribe?: () => void;
-	applyRuntimeSettings: () => void;
-	programStatus: { reset(): void };
-	renderCurrentSessionState: () => void;
-	bindCurrentSessionExtensions: () => Promise<void>;
-	subscribeToAgent: () => void;
-	updateAvailableProviderCount: () => Promise<void>;
-	updateEditorBorderColor: () => void;
-	updateTerminalTitle: () => void;
 };
 
 type ReloadCommandContext = {
@@ -100,7 +87,6 @@ type InteractiveModePrototype = {
 		this: LoadedResourcesContext,
 		options?: { extensions?: Array<{ path: string }>; force?: boolean; showDiagnosticsWhenQuiet?: boolean },
 	): void;
-	rebindCurrentSession(this: RebindContext, options?: { renderBeforeBind?: boolean }): Promise<void>;
 	handleReloadCommand(this: ReloadCommandContext): Promise<void>;
 };
 
@@ -242,7 +228,7 @@ describe("regression #5943: session_start transient UI", () => {
 
 	it("renders replacement session state before session_start handlers can notify", async () => {
 		const events: string[] = [];
-		const harness = await createHarness({
+		const harness = await createInteractiveHarness({
 			extensionFactories: [
 				(pi) => {
 					pi.on("session_start", (_event, ctx) => {
@@ -252,37 +238,26 @@ describe("regression #5943: session_start transient UI", () => {
 			],
 		});
 
-		try {
-			const context: RebindContext = {
-				session: harness.session,
-				webAttachments: new Map(),
-				applyRuntimeSettings: () => events.push("apply"),
-				programStatus: { reset: () => {} },
-				renderCurrentSessionState: () => events.push("render"),
-				bindCurrentSessionExtensions: async () => {
-					events.push("bind");
-					await harness.session.bindExtensions({
-						uiContext: createTestUiContext({ notify: (message) => events.push(`notify:${message}`) }),
-						mode: "tui",
-					});
-				},
-				subscribeToAgent: () => events.push("subscribe"),
-				updateAvailableProviderCount: async () => {},
-				updateEditorBorderColor: () => {},
-				updateTerminalTitle: () => {},
-			};
+		const { mode } = harness;
+		mode["applyRuntimeSettings"] = () => events.push("apply");
+		mode["renderCurrentSessionState"] = () => events.push("render");
+		mode["bindCurrentSessionExtensions"] = async () => {
+			events.push("bind");
+			await harness.session.bindExtensions({
+				uiContext: createTestUiContext({ notify: (message) => events.push(`notify:${message}`) }),
+				mode: "tui",
+			});
+		};
+		mode["subscribeToAgent"] = () => events.push("subscribe");
 
-			await interactiveModePrototype.rebindCurrentSession.call(context, { renderBeforeBind: true });
+		await mode["rebindCurrentSession"]({ renderBeforeBind: true });
 
-			expect(events).toEqual(["apply", "render", "subscribe", "bind", "notify:Hello Error"]);
-		} finally {
-			harness.cleanup();
-		}
+		expect(events).toEqual(["apply", "render", "subscribe", "bind", "notify:Hello Error"]);
 	});
 
 	it("subscribes before replacement session_start handlers send messages", async () => {
 		const events: string[] = [];
-		const harness = await createHarness({
+		const harness = await createInteractiveHarness({
 			extensionFactories: [
 				(pi) => {
 					pi.on("session_start", () => {
@@ -296,51 +271,39 @@ describe("regression #5943: session_start transient UI", () => {
 			],
 		});
 
-		try {
-			const context: RebindContext = {
-				session: harness.session,
-				webAttachments: new Map(),
-				applyRuntimeSettings: () => {},
-				programStatus: { reset: () => {} },
-				renderCurrentSessionState: () => events.push("render"),
-				bindCurrentSessionExtensions: async () => {
-					events.push("bind");
-					await harness.session.bindExtensions({
-						uiContext: createTestUiContext(),
-						mode: "tui",
-					});
-				},
-				subscribeToAgent: () => {
-					events.push("subscribe");
-					harness.session.subscribe((event) => {
-						if (event.type !== "message_start" && event.type !== "message_end") {
-							return;
-						}
-						events.push(`${event.type}:${event.message.role}:${getMessageText(event)}`);
-					});
-				},
-				updateAvailableProviderCount: async () => {},
-				updateEditorBorderColor: () => {},
-				updateTerminalTitle: () => {},
-			};
+		const { mode } = harness;
+		mode["renderCurrentSessionState"] = () => events.push("render");
+		mode["bindCurrentSessionExtensions"] = async () => {
+			events.push("bind");
+			await harness.session.bindExtensions({
+				uiContext: createTestUiContext(),
+				mode: "tui",
+			});
+		};
+		mode["subscribeToAgent"] = () => {
+			events.push("subscribe");
+			harness.session.subscribe((event) => {
+				if (event.type !== "message_start" && event.type !== "message_end") {
+					return;
+				}
+				events.push(`${event.type}:${event.message.role}:${getMessageText(event)}`);
+			});
+		};
 
-			await interactiveModePrototype.rebindCurrentSession.call(context, { renderBeforeBind: true });
+		await mode["rebindCurrentSession"]({ renderBeforeBind: true });
 
-			expect(events).toEqual([
-				"render",
-				"subscribe",
-				"bind",
-				"message_start:custom:custom from start",
-				"message_end:custom:custom from start",
-			]);
-		} finally {
-			harness.cleanup();
-		}
+		expect(events).toEqual([
+			"render",
+			"subscribe",
+			"bind",
+			"message_start:custom:custom from start",
+			"message_end:custom:custom from start",
+		]);
 	});
 
 	it("subscribes before replacement session_start handlers send user messages", async () => {
 		const events: string[] = [];
-		const harness = await createHarness({
+		const harness = await createInteractiveHarness({
 			extensionFactories: [
 				(pi) => {
 					pi.on("session_start", () => {
@@ -351,44 +314,32 @@ describe("regression #5943: session_start transient UI", () => {
 		});
 		harness.setResponses([fauxAssistantMessage("assistant from start")]);
 
-		try {
-			const context: RebindContext = {
-				session: harness.session,
-				webAttachments: new Map(),
-				applyRuntimeSettings: () => {},
-				programStatus: { reset: () => {} },
-				renderCurrentSessionState: () => events.push("render"),
-				bindCurrentSessionExtensions: async () => {
-					events.push("bind");
-					await harness.session.bindExtensions({
-						uiContext: createTestUiContext(),
-						mode: "tui",
-					});
-				},
-				subscribeToAgent: () => {
-					events.push("subscribe");
-					harness.session.subscribe((event) => {
-						if (event.type !== "message_start" && event.type !== "message_end") {
-							return;
-						}
-						events.push(`${event.type}:${event.message.role}:${getMessageText(event)}`);
-					});
-				},
-				updateAvailableProviderCount: async () => {},
-				updateEditorBorderColor: () => {},
-				updateTerminalTitle: () => {},
-			};
+		const { mode } = harness;
+		mode["renderCurrentSessionState"] = () => events.push("render");
+		mode["bindCurrentSessionExtensions"] = async () => {
+			events.push("bind");
+			await harness.session.bindExtensions({
+				uiContext: createTestUiContext(),
+				mode: "tui",
+			});
+		};
+		mode["subscribeToAgent"] = () => {
+			events.push("subscribe");
+			harness.session.subscribe((event) => {
+				if (event.type !== "message_start" && event.type !== "message_end") {
+					return;
+				}
+				events.push(`${event.type}:${event.message.role}:${getMessageText(event)}`);
+			});
+		};
 
-			await interactiveModePrototype.rebindCurrentSession.call(context, { renderBeforeBind: true });
-			await harness.session.agent.waitForIdle();
+		await mode["rebindCurrentSession"]({ renderBeforeBind: true });
+		await harness.session.agent.waitForIdle();
 
-			expect(events.slice(0, 3)).toEqual(["render", "subscribe", "bind"]);
-			expect(events).toContain("message_start:user:user from start");
-			expect(events).toContain("message_end:user:user from start");
-			expect(events).toContain("message_end:assistant:assistant from start");
-		} finally {
-			harness.cleanup();
-		}
+		expect(events.slice(0, 3)).toEqual(["render", "subscribe", "bind"]);
+		expect(events).toContain("message_start:user:user from start");
+		expect(events).toContain("message_end:user:user from start");
+		expect(events).toContain("message_end:assistant:assistant from start");
 	});
 
 	it("runs the reload render hook before reload session_start handlers can notify", async () => {

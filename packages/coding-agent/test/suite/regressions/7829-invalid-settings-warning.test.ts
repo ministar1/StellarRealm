@@ -1,63 +1,34 @@
-import { Container } from "@earendil-works/pi-tui";
-import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { AgentSessionRuntimeDiagnostic } from "../../../src/core/agent-session-services.ts";
-import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
-import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
-import { createHarness } from "../harness.ts";
-
-function render(container: Container): string {
-	return container.children.flatMap((child) => child.render(120)).join("\n");
-}
+import { describe, expect, it } from "vitest";
+import { createInteractiveHarness } from "../interactive-harness.ts";
 
 describe("issue #7829 invalid settings warning", () => {
-	beforeAll(() => initTheme("dark"));
-
 	it("renders startup diagnostics inside the transcript", async () => {
-		const harness = await createHarness();
+		const { mode } = await createInteractiveHarness(
+			{ settings: { notices: { updates: false } } },
+			{
+				startupDiagnostics: [
+					{ type: "warning", message: "Invalid settings file /tmp/settings.json: malformed JSON" },
+				],
+			},
+		);
 		const previousOffline = process.env.PI_OFFLINE;
 		process.env.PI_OFFLINE = "1";
 		try {
-			const chatContainer = new Container();
-			const startupDiagnostics: AgentSessionRuntimeDiagnostic[] = [
-				{
-					type: "warning",
-					message: "Invalid settings file /tmp/settings.json: malformed JSON",
-				},
-			];
-			const context = {
-				init: vi.fn(async () => {}),
-				options: { startupDiagnostics },
-				chatContainer,
-				outputPad: 1,
-				notifyWeb: vi.fn(),
-				ui: { requestRender: vi.fn() },
-				version: "test",
-				showWarning: (InteractiveMode.prototype as unknown as { showWarning(message: string): void }).showWarning,
-				showRuntimeDiagnostics: (
-					InteractiveMode.prototype as unknown as {
-						showRuntimeDiagnostics(diagnostics: readonly AgentSessionRuntimeDiagnostic[]): void;
-					}
-				).showRuntimeDiagnostics,
-				session: harness.session,
-				settingsManager: harness.settingsManager,
-				checkForPackageUpdates: vi.fn().mockResolvedValue([]),
-				checkTmuxKeyboardSetup: vi.fn().mockResolvedValue(undefined),
-				maybeWarnAboutAnthropicSubscriptionAuth: vi.fn(),
-				getUserInput: vi.fn(() => new Promise<string>(() => {})),
+			mode.init = async () => {};
+			mode["checkTmuxKeyboardSetup"] = async () => undefined;
+			const endOfInput = new Error("End of test input");
+			mode.getUserInput = async () => {
+				throw endOfInput;
 			};
-			const run = (InteractiveMode.prototype as unknown as { run(this: typeof context): Promise<void> }).run;
 
-			void run.call(context);
+			await expect(mode.run()).rejects.toBe(endOfInput);
 
-			await vi.waitFor(() => {
-				expect(render(chatContainer)).toContain(
-					"Warning: Invalid settings file /tmp/settings.json: malformed JSON",
-				);
-			});
+			expect(mode["chatContainer"].render(120).join("\n")).toContain(
+				"Warning: Invalid settings file /tmp/settings.json: malformed JSON",
+			);
 		} finally {
 			if (previousOffline === undefined) delete process.env.PI_OFFLINE;
 			else process.env.PI_OFFLINE = previousOffline;
-			harness.cleanup();
 		}
 	});
 });

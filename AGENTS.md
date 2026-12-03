@@ -28,6 +28,7 @@
 - 代码改动后，在根目录运行 `npm run check`，核对自动格式化写入的差异，再运行受影响的测试。纯文档修改可省略代码检查。
 - 单文件测试从对应包目录运行：Vitest 用 `node "$(git rev-parse --show-toplevel)/node_modules/vitest/dist/cli.js" --run test/specific.test.ts`，`packages/tui` 用 `node --test test/specific.test.ts`。
 - 全量回归用根目录的 `./test.sh`，它隔离用户目录和凭据，覆盖脚本测试及 `packages/*`。`packages/coding-agent/test/suite/` 使用 `test/suite/harness.ts` 和 faux 提供方。
+- 改动 coding-agent 交互模式或相关测试与夹具时，推送前先构建，再运行 `./test.sh --workspace packages/coding-agent` 验证整包。需要会话状态的交互测试使用 `test/suite/interactive-harness.ts` 的真实交互模式和虚拟终端。
 - 依赖 `dist/` 的测试或基准先运行 `npm run build`，包括 Chord 和 Durable 的完整套件。
 - 网页启动器和 p3 在各自目录运行 `npm run check` 和相关测试。
 - 所有的单元测试与断言**必须遵循最小原则**，尽可能少地添加单元测试与断言。仅允许当开发中频繁遇到同一个问题时，考虑添加一至二条相关的单元测试与断言。
@@ -42,6 +43,7 @@
 ## Git 与交付
 
 - 用户要求提交时，核对 `git status` 和差异，按明确路径暂存，沿用仓库的提交格式。保护其他会话的改动，仅对已获授权的锁文件提交设置 `PI_ALLOW_LOCKFILE_CHANGE=1`。
+- 推送到 `origin/main` 后，按推送的完整提交 SHA 在该远端查找 `ci.yml` 的 `push` 运行，等待其成功再交付。可以用 `gh run list -R ministar1/StellarRealm --workflow ci.yml --branch main --event push --commit <SHA>` 找到运行，再用 `gh run watch -R ministar1/StellarRealm <运行 ID> --exit-status` 核对结果。
 - 需要记录变更时，追加到对应包 `CHANGELOG.md` 的 `[Unreleased]` 小节，保留已发布版本的记录。
 - 分支命名使用`<type>/<简短描述>`的格式，比如`feat/user-login`、`feat/export-markdown`、`fix/login-redirect`、`fix/mobile-layout`、`refactor/api-client`、`docs/readme`类似的。
 

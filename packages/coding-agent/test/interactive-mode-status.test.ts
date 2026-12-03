@@ -11,6 +11,7 @@ import type { SourceInfo } from "../src/core/source-info.ts";
 import type { AuthSelectorProvider } from "../src/modes/interactive/components/oauth-selector.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
+import { createInteractiveHarness } from "./suite/interactive-harness.ts";
 
 function renderLastLine(container: Container, width = 120): string {
 	const last = container.children[container.children.length - 1];
@@ -73,51 +74,36 @@ type ExtensionFixture = {
 };
 
 describe("InteractiveMode.showStatus", () => {
-	beforeAll(() => {
-		// showStatus uses the global theme instance
-		initTheme("dark");
-	});
+	test("coalesces immediately-sequential status messages", async () => {
+		const { mode } = await createInteractiveHarness();
+		const chatContainer = mode["chatContainer"];
 
-	test("coalesces immediately-sequential status messages", () => {
-		const fakeThis: any = {
-			chatContainer: new Container(),
-			notifyWeb: vi.fn(),
-			ui: { requestRender: vi.fn() },
-			lastStatusSpacer: undefined,
-			lastStatusText: undefined,
-		};
+		mode["showStatus"]("STATUS_ONE");
+		expect(chatContainer.children).toHaveLength(2);
+		expect(renderLastLine(chatContainer)).toContain("STATUS_ONE");
 
-		(InteractiveMode as any).prototype.showStatus.call(fakeThis, "STATUS_ONE");
-		expect(fakeThis.chatContainer.children).toHaveLength(2);
-		expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_ONE");
-
-		(InteractiveMode as any).prototype.showStatus.call(fakeThis, "STATUS_TWO");
+		mode["showStatus"]("STATUS_TWO");
 		// second status updates the previous line instead of appending
-		expect(fakeThis.chatContainer.children).toHaveLength(2);
-		expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_TWO");
-		expect(renderLastLine(fakeThis.chatContainer)).not.toContain("STATUS_ONE");
+		expect(chatContainer.children).toHaveLength(2);
+		expect(renderLastLine(chatContainer)).toContain("STATUS_TWO");
+		expect(renderLastLine(chatContainer)).not.toContain("STATUS_ONE");
 	});
 
-	test("appends a new status line if something else was added in between", () => {
-		const fakeThis: any = {
-			chatContainer: new Container(),
-			notifyWeb: vi.fn(),
-			ui: { requestRender: vi.fn() },
-			lastStatusSpacer: undefined,
-			lastStatusText: undefined,
-		};
+	test("appends a new status line if something else was added in between", async () => {
+		const { mode } = await createInteractiveHarness();
+		const chatContainer = mode["chatContainer"];
 
-		(InteractiveMode as any).prototype.showStatus.call(fakeThis, "STATUS_ONE");
-		expect(fakeThis.chatContainer.children).toHaveLength(2);
+		mode["showStatus"]("STATUS_ONE");
+		expect(chatContainer.children).toHaveLength(2);
 
 		// Something else gets added to the chat in between status updates
-		fakeThis.chatContainer.addChild({ render: () => ["OTHER"], invalidate: () => {} });
-		expect(fakeThis.chatContainer.children).toHaveLength(3);
+		chatContainer.addChild({ render: () => ["OTHER"], invalidate: () => {} });
+		expect(chatContainer.children).toHaveLength(3);
 
-		(InteractiveMode as any).prototype.showStatus.call(fakeThis, "STATUS_TWO");
+		mode["showStatus"]("STATUS_TWO");
 		// adds spacer + text
-		expect(fakeThis.chatContainer.children).toHaveLength(5);
-		expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_TWO");
+		expect(chatContainer.children).toHaveLength(5);
+		expect(renderLastLine(chatContainer)).toContain("STATUS_TWO");
 	});
 });
 
