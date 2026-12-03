@@ -74,7 +74,7 @@ npm run setup:web
 
 - 在支持图片输入的模型中，`sr` 可以在后台查看本地网页和 PDF 页面。在项目里指定要检查的网页或 PDF 后，相关文件改动会自动触发视觉复查。[安装渲染工具与配置触发条件](packages/coding-agent/docs/visual-preview.md)
 - 在[交互模式](packages/coding-agent/docs/usage.md)中直接处理项目。在脚本中，可用 [CLI](packages/coding-agent/docs/cli.md) 输出文本或 JSON，也可通过 [RPC](packages/coding-agent/docs/rpc.md) 控制会话。
-- 用[扩展](packages/coding-agent/docs/extensions.md)添加工具和命令，用[技能](packages/coding-agent/docs/skills.md)和[提示词模板](packages/coding-agent/docs/prompt-templates.md)复用工作流程，用[主题](packages/coding-agent/docs/themes.md)调整终端配色。这些内容可以打成 [Pi 包](packages/coding-agent/docs/packages.md)分发。
+- 用[扩展](packages/coding-agent/docs/extensions.md)添加工具和命令，用 [skill](packages/coding-agent/docs/skills.md) 和[提示词模板](packages/coding-agent/docs/prompt-templates.md)复用工作流程，用[主题](packages/coding-agent/docs/themes.md)调整终端配色。这些内容可以打成 [Pi 包](packages/coding-agent/docs/packages.md)分发。
 - 开发自己的应用时，通过 [TypeScript SDK](packages/coding-agent/docs/sdk.md) 创建会话，将 `cwd` 设为用户要打开的项目目录。
 
 ## 权限与隔离

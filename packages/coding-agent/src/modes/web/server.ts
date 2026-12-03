@@ -11,6 +11,7 @@ const files = [
 	["/", "web.html", "text/html; charset=utf-8"],
 	["/web.css", "web.css", "text/css; charset=utf-8"],
 	["/web.js", "web.js", "text/javascript; charset=utf-8"],
+	["/web-settings.js", "web-settings.js", "text/javascript; charset=utf-8"],
 	["/stellarrealm.png", "stellarrealm.png", "image/png"],
 ] as const;
 

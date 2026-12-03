@@ -6,7 +6,7 @@
 	"description": "Desktop launcher for the sr session web frontend",
 	"scripts": {
 		"start": "node --import ./src/source.ts scripts/launch-web.ts --serve",
-		"check": "node --check scripts/launch-web.ts && node --check scripts/setup-web.mjs && node --check ../../packages/coding-agent/src/modes/interactive/assets/web.js"
+		"check": "node --check scripts/launch-web.ts && node --check scripts/setup-web.mjs && node --check ../../packages/coding-agent/src/modes/interactive/assets/web.js && node --check ../../packages/coding-agent/src/modes/interactive/assets/web-settings.js"
 	},
 	"engines": {
 		"node": ">=22.19.0"

@@ -7,7 +7,7 @@
 	<link rel="icon" type="image/png" href="/stellarrealm.png">
 	<link rel="stylesheet" href="/web.css">
 	<script defer src="/marked.js"></script>
-	<script defer src="/web.js"></script>
+	<script type="module" src="/web.js"></script>
 </head>
 <body>
 <div class="app" id="app" hidden>
@@ -92,8 +92,15 @@
 	</div>
 </div>
 <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
-	<header class="sheet-head"><h2 id="sheet-title"></h2><button class="icon-button" id="close" data-icon="close" aria-label="关闭"></button></header>
+	<header class="sheet-head"><h2 id="sheet-title"></h2><button class="button" id="settings-back" hidden>返回上一级</button><button class="icon-button" id="close" data-icon="close" aria-label="关闭"></button></header>
 	<div class="sheet-body" id="sheet-body"></div>
+</dialog>
+<dialog class="sheet setting-guide" id="setting-guide" aria-labelledby="guide-title">
+	<header class="sheet-head"><h2 id="guide-title"></h2><form method="dialog"><button class="icon-button" data-icon="close" aria-label="关闭说明" autofocus></button></form></header>
+	<div class="sheet-body">
+		<p id="guide-detail"></p>
+		<section class="guide-example"><h3>使用示例</h3><p id="guide-example"></p></section>
+	</div>
 </dialog>
 <form class="connect" id="connect" hidden><h1>StellarRealm</h1>
 	<label for="link">会话链接</label><input class="input" id="link" type="url" required placeholder="粘贴 sr 提供的链接"><button class="button">连接</button>

@@ -1,10 +1,11 @@
-"use strict";
+import { groupSettings, settingGuides } from "./web-settings.js";
 
 const byId = (id) => document.getElementById(id);
 const app = byId("app");
 const editor = byId("draft");
 const sheet = byId("sheet");
 const sheetBody = byId("sheet-body");
+const settingGuide = byId("setting-guide");
 const scroller = byId("scroller");
 const tokenKey = "sr-web-token";
 let token = location.hash.slice(1) || localStorage.getItem(tokenKey);
@@ -151,16 +152,19 @@ const drawerLayout = new ResizeObserver(() => {
 drawerLayout.observe(dock);
 drawerLayout.observe(statusHandle);
 
-function layoutSheet(mode, title, settings = false) {
+function layoutSheet(mode, title, settings = false, submenu = false) {
 	sheetMode = mode;
 	sheet.dataset.kind = mode;
 	sheetBody.onkeydown = null;
 	byId("sheet-title").textContent = title;
+	byId("settings-back").hidden = !submenu;
+	byId("close").hidden = submenu;
 	sheet.classList.toggle("settings-window", settings);
 	sheetBody.replaceChildren();
 	if (!sheet.open) sheet.showModal();
 }
 function closeLocal() {
+	settingGuide.close();
 	if (sheet.open) sheet.close();
 	sheetMode = "";
 	dialogId = undefined;
@@ -171,6 +175,7 @@ function closeSheet() {
 	editor.focus();
 }
 byId("close").onclick = () => run(closeSheet);
+byId("settings-back").onclick = () => run(closeSheet);
 sheet.addEventListener("cancel", (event) => {
 	event.preventDefault();
 	run(closeSheet);
@@ -386,48 +391,119 @@ byId("close-changes").onclick = closeChanges;
 byId("refresh-changes").onclick = () => run(() => changes());
 
 let nextHelpId = 0;
-function settingHelp(label, description) {
+function settingHelp(label, description, id) {
 	const wrap = el("span", "setting-help-wrap");
 	const trigger = el("button", "setting-help", "?");
 	trigger.type = "button";
 	trigger.setAttribute("aria-label", label + "的说明");
-	const tip = el("span", "setting-tip", description);
+	const tip = el("span", "setting-tip");
 	tip.id = "setting-help-" + ++nextHelpId;
 	tip.popover = "auto";
-	tip.setAttribute("role", "tooltip");
+	const summary = el("span", "", description);
+	summary.id = tip.id + "-summary";
+	tip.append(summary);
 	trigger.popoverTargetElement = tip;
-	trigger.setAttribute("aria-describedby", tip.id);
-	trigger.title = description;
+	trigger.setAttribute("aria-describedby", summary.id);
+	if (id && Object.hasOwn(settingGuides, id)) {
+		const more = button("查看详细说明", () => {
+			tip.hidePopover();
+			trigger.focus({ preventScroll: true });
+			byId("guide-title").textContent = label;
+			byId("guide-detail").textContent = settingGuides[id].detail;
+			byId("guide-example").textContent = settingGuides[id].example;
+			settingGuide.showModal();
+		}, "button setting-more");
+		more.setAttribute("aria-haspopup", "dialog");
+		more.setAttribute("aria-controls", settingGuide.id);
+		tip.setAttribute("role", "dialog");
+		tip.setAttribute("aria-label", label + "的简要说明");
+		tip.append(more);
+	} else {
+		tip.setAttribute("role", "tooltip");
+	}
+	if (id) trigger.dataset.focusKey = "help-" + id;
 	tip.addEventListener("beforetoggle", (event) => {
 		if (event.newState !== "open") return;
 		const rect = trigger.getBoundingClientRect();
 		tip.style.left = Math.min(rect.right + 10, Math.max(8, window.innerWidth - 320)) + "px";
-		tip.style.top = Math.max(8, Math.min(rect.top, window.innerHeight - 130)) + "px";
+		tip.style.top = Math.max(8, Math.min(rect.top, window.innerHeight - 180)) + "px";
 	});
 	wrap.append(trigger, tip);
 	return wrap;
 }
 
 function settingControl(item, choose, target) {
-	if (typeof item.checked !== "boolean") return button(item.current || item.label, () => choose(item.value), "button");
+	if (typeof item.checked !== "boolean") {
+		const control = button(item.current || item.label, () => choose(item.value), "button");
+		control.setAttribute("aria-label", item.current ? item.label + "，" + item.current : item.label);
+		return control;
+	}
 	const input = el("input", "setting-switch");
 	input.type = "checkbox";
 	input.setAttribute("role", "switch");
 	input.setAttribute("aria-label", item.label);
 	input.checked = item.checked;
+	input.onclick = (event) => {
+		if (input.ariaDisabled === "true") event.preventDefault();
+	};
 	input.onchange = () =>
 		run(async () => {
-			input.disabled = true;
+			input.ariaDisabled = "true";
 			try {
 				await action("toggle", { value: item.value, checked: input.checked }, state.id, target);
 			} catch (error) {
 				input.checked = item.checked;
 				throw error;
 			} finally {
-				input.disabled = false;
+				input.ariaDisabled = null;
 			}
 		});
 	return input;
+}
+
+function settingRow(item, choose, target) {
+	const row = el("div", "setting-row");
+	const name = el("div", "setting-name");
+	name.append(el("span", "", item.label));
+	if (item.description) name.append(settingHelp(item.label, item.description, item.value));
+	const control = settingControl(item, choose, target);
+	control.dataset.focusKey = "control-" + item.value;
+	row.append(name, control);
+	return row;
+}
+
+function paintSettings(dialog, choose) {
+	if (dialog.settingsParent) {
+		sheetBody.append(...dialog.choices.map((item) => settingRow(item, choose, dialog.id)));
+		return;
+	}
+	const pages = groupSettings(dialog.choices);
+	const nav = el("nav", "settings-nav");
+	nav.setAttribute("aria-label", "设置分类");
+	const pane = el("section", "settings-pane");
+	const head = el("header", "settings-page-head");
+	const title = el("h2");
+	title.id = "settings-page-title";
+	pane.setAttribute("aria-labelledby", title.id);
+	const body = el("div", "settings-page-body");
+	head.append(title);
+	pane.append(head, body);
+	function showPage(page) {
+		sheet.dataset.settingsPage = page.title;
+		for (const link of nav.children) {
+			link.setAttribute("aria-current", link.textContent === page.title ? "page" : "false");
+		}
+		title.textContent = page.title;
+		body.replaceChildren(...page.items.map((item) => settingRow(item, choose, dialog.id)));
+		body.scrollTop = 0;
+	}
+	for (const page of pages) {
+		const link = button(page.title, () => showPage(page), "settings-nav-item");
+		link.dataset.focusKey = "page-" + page.title;
+		nav.append(link);
+	}
+	sheetBody.append(nav, pane);
+	if (pages.length) showPage(pages.find((page) => page.title === sheet.dataset.settingsPage) ?? pages[0]);
 }
 
 let choicesSignature;
@@ -438,10 +514,11 @@ function paintDialog(dialog) {
 	}
 	const sig = JSON.stringify([dialog.choices, dialog.text]);
 	if (sheetMode === "session" && dialogId === dialog.id && choicesSignature === sig) return;
-	const previous = dialogId === dialog.id ? sheetBody.querySelector("input[type=search]")?.value : "";
-	const scroll = sheetBody.querySelector(".settings-nav")?.scrollTop ?? 0;
-	const restoreSwitchFocus =
-		sheetBody.contains(document.activeElement) && document.activeElement.matches(".setting-switch");
+	const sameDialog = dialogId === dialog.id;
+	if (!sameDialog) settingGuide.close();
+	const previous = sameDialog ? sheetBody.querySelector("input[type=search]")?.value : "";
+	const scroll = sameDialog ? (sheetBody.querySelector(".settings-page-body") ?? sheetBody).scrollTop : 0;
+	const focusKey = sameDialog && sheetBody.contains(document.activeElement) && document.activeElement.dataset.focusKey;
 	const settings = dialog.kind === "settings";
 	const messagePicker = dialog.kind === "tree" || dialog.kind === "fork";
 	const titles = {
@@ -452,38 +529,22 @@ function paintDialog(dialog) {
 		tree: "会话树",
 		fork: "从消息创建分支",
 	};
-	layoutSheet("session", titles[dialog.kind] || "StellarRealm", settings && dialog.settingsList);
+	layoutSheet(
+		"session",
+		dialog.settingsParent || titles[dialog.kind] || "StellarRealm",
+		settings && dialog.settingsList && !dialog.settingsParent,
+		Boolean(dialog.settingsParent),
+	);
 	sheet.dataset.kind = dialog.kind;
 	dialogId = dialog.id;
 	choicesSignature = sig;
 	const choose = (value) => action("choose", { value }, state.id, dialog.id);
 	if (settings && dialog.settingsList) {
-		const nav = el("nav", "settings-nav");
-		nav.setAttribute("aria-label", "设置项");
-		const pane = el("section", "settings-pane");
-		const detail = (item) => {
-			for (const row of nav.querySelectorAll(".settings-nav-item"))
-				row.setAttribute("aria-current", row.dataset.id === item.value ? "page" : "false");
-			const head = el("header", "settings-page-head");
-			head.append(el("h2", "", item.label));
-			const body = el("div", "settings-page-body");
-			body.append(settingControl(item, choose, dialog.id));
-			pane.replaceChildren(head, body);
-			sheet.dataset.setting = item.value;
-		};
-		for (const item of dialog.choices) {
-			const row = button(item.label, () => detail(item), "settings-nav-item");
-			row.dataset.id = item.value;
-			const line = el("div", "setting-option");
-			line.append(row);
-			if (item.description) line.append(settingHelp(item.label, item.description));
-			nav.append(line);
+		paintSettings(dialog, choose);
+		(sheetBody.querySelector(".settings-page-body") ?? sheetBody).scrollTop = scroll;
+		if (focusKey) {
+			sheetBody.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 		}
-		sheetBody.append(nav, pane);
-		const selected = dialog.choices.find((item) => item.value === sheet.dataset.setting) ?? dialog.choices[0];
-		if (selected) detail(selected);
-		nav.scrollTop = scroll;
-		if (restoreSwitchFocus) pane.querySelector(".setting-switch")?.focus({ preventScroll: true });
 		return;
 	}
 	if (dialog.text) sheetBody.append(el("pre", "prompt-text", dialog.text));

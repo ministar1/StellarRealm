@@ -347,6 +347,10 @@ export class SettingsList implements Component {
 		return this.submenuComponent;
 	}
 
+	get activeSubmenuLabel(): string | undefined {
+		return this.submenuItemIndex === null ? undefined : this.getDisplayItems()[this.submenuItemIndex]?.label;
+	}
+
 	getChoices() {
 		return this.getDisplayItems().map((item) => ({
 			value: item.id,

@@ -3530,6 +3530,10 @@ export class InteractiveMode {
 								? dialogText(component.render(Math.min(100, this.ui.terminal.columns)))
 								: undefined,
 					settingsList: component instanceof SettingsSelectorComponent && list instanceof TuiLayouts.SettingsList,
+					settingsParent:
+						component instanceof SettingsSelectorComponent
+							? component.getSettingsList().activeSubmenuLabel
+							: undefined,
 				},
 		};
 	}

@@ -1095,6 +1095,7 @@ textarea.input {
 .settings-nav-item {
 	display: flex;
 	align-items: center;
+	flex-shrink: 0;
 	min-height: var(--control);
 	padding: 0 var(--x);
 	color: var(--muted);
@@ -1405,21 +1406,37 @@ dialog:not([open]) {
 	align-items: center;
 	gap: var(--s1);
 }
-.setting-option .settings-nav-item,
 .setting-option .row-button {
 	flex: 1;
 	min-width: 0;
-}
-.setting-option:has([aria-current="page"]) {
-	background: var(--hover);
-}
-.setting-option .row-button {
 	width: auto;
 	margin: 0;
+}
+.setting-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--s4);
+	min-height: var(--bar);
+	padding-block: var(--s2);
+}
+.setting-row + .setting-row {
+	border-top: 1px solid var(--line);
+}
+.setting-name {
+	display: flex;
+	align-items: center;
+	gap: var(--s2);
+	font-size: var(--fs-md);
+}
+.setting-row > .button {
+	min-height: var(--control-sm);
 }
 .setting-help-wrap {
 	display: inline-flex;
 	flex: none;
+}
+.setting-option .setting-help-wrap {
 	margin-inline-end: var(--s3);
 }
 .setting-help {
@@ -1442,7 +1459,7 @@ dialog:not([open]) {
 	margin: 0;
 	width: max-content;
 	max-width: min(300px, 85vw);
-	max-height: min(120px, 45vh);
+	max-height: min(164px, 45vh);
 	overflow-y: auto;
 	padding: var(--s2) var(--s3);
 	border: 1px solid var(--line);
@@ -1451,8 +1468,29 @@ dialog:not([open]) {
 	color: var(--text);
 	font: var(--fs-sm) / 1.5 var(--sans);
 }
+.setting-more {
+	display: flex;
+	min-height: var(--control-sm);
+	margin-top: var(--s2);
+}
+.setting-guide .sheet-body {
+	padding: var(--s5);
+	font-size: var(--fs-md);
+	line-height: 1.7;
+}
+.guide-example {
+	margin-top: var(--s4);
+	padding: var(--s3) var(--s4);
+	border-radius: var(--radius);
+	background: var(--code);
+}
+.guide-example h3 {
+	margin-bottom: var(--s1);
+	font-size: var(--fs-sm);
+}
 .setting-switch {
 	display: inline-block;
+	flex-shrink: 0;
 	position: relative;
 	vertical-align: middle;
 	box-sizing: border-box;

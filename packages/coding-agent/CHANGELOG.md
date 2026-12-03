@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Grouped related options on the web settings page. The help buttons now open explanations with worked examples, and the Chinese interface uses the term “skill” throughout.
 - Made Inkstone the default theme. Its dark palette uses warm text and teal accents. Existing theme preferences use `inkstone` for `dark` and `system` for `light`, unless a custom theme supplies that name. [Inkstone](docs/themes.md#inkstone)
 - Fullscreen mode shows model, thinking level, context, tool calls, response timing and footer details on separate rows in a bordered panel at the top right. Output speed excludes time spent waiting for the first token.
 - CLI self-update is disabled in this fork. Extension and model catalog updates remain available.
