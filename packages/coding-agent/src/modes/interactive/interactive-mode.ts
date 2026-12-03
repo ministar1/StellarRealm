@@ -150,7 +150,7 @@ import { hasWebUi, uiText } from "../../utils/ui-text.ts";
 import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
 import { dialogList, dialogText, type WebAction, webHistory, webMessage } from "../web/session-view.ts";
 import { WebTerminal } from "../web/web-terminal.ts";
-import { browseDirectory, saveAttachment, workspaceChanges } from "../web/workspace.ts";
+import { browseDirectory, listProjectSessions, saveAttachment, workspaceChanges } from "../web/workspace.ts";
 import { reportBug } from "./bug-report.ts";
 import { createChatViewport } from "./chat-viewport.ts";
 import { ArminComponent } from "./components/armin.ts";
@@ -3601,11 +3601,7 @@ export class InteractiveMode {
 			case "diff":
 				return workspaceChanges(manager.getCwd(), action.value);
 			case "projects":
-				return (await this.listAllSessions()).map((session) => ({
-					cwd: session.cwd,
-					file: session.path,
-					name: session.name || session.firstMessage || "新会话",
-				}));
+				return listProjectSessions(manager.getCwd(), await this.listAllSessions());
 			case "project":
 			case "resume": {
 				this.webSwitching = true;

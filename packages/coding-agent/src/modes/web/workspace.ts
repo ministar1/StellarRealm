@@ -1,10 +1,40 @@
 import { execFile } from "node:child_process";
-import { lstat, mkdtemp, open, readdir, readlink, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, open, readdir, readlink, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import type { SessionInfo } from "../../core/session-manager.ts";
+import { getPathComparisonKey, pathsEqual } from "../../utils/paths.ts";
 
 const run = promisify(execFile);
+
+async function isAvailableProjectDirectory(cwd: string): Promise<boolean> {
+	// Older runtime tests saved sessions in the user's profile and sometimes left the fixture directory on disk.
+	const [tempEntry] = relative(tmpdir(), cwd).split(sep, 1);
+	if (/^pi-runtime-(?:suite|cwd-[ab]|other)-\d{13}-[a-z0-9]+$/i.test(tempEntry)) return false;
+	const info = await stat(cwd).catch(() => undefined);
+	return info?.isDirectory() ?? false;
+}
+
+export async function listProjectSessions(currentCwd: string, sessions: readonly SessionInfo[]) {
+	const groups = Map.groupBy(
+		sessions.filter((session) => isAbsolute(session.cwd)),
+		(session) => getPathComparisonKey(session.cwd),
+	);
+	const projects = await Promise.all(
+		Array.from(groups.values(), async (group) => {
+			let cwd = group[0].cwd;
+			if (pathsEqual(cwd, currentCwd)) cwd = currentCwd;
+			else if (!(await isAvailableProjectDirectory(cwd))) return [];
+			return group.map((session) => ({
+				cwd,
+				file: session.path,
+				name: session.name || session.firstMessage || "新会话",
+			}));
+		}),
+	);
+	return projects.flat();
+}
 
 export async function browseDirectory(project: string, value: string) {
 	const cwd = resolve(project, value || ".");

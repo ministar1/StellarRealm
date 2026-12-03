@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { fauxAssistantMessage, fauxToolCall, registerFauxProvider } from "@earendil-works/pi-ai/compat";
 import { Type } from "typebox";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ENV_AGENT_DIR } from "../../src/config.ts";
 import {
 	type CreateAgentSessionRuntimeFactory,
 	createAgentSessionFromServices,
@@ -31,10 +32,21 @@ type RecordedSessionEvent =
 
 describe("AgentSessionRuntime characterization", () => {
 	const cleanups: Array<() => Promise<void> | void> = [];
+	let testRoot: string;
+
+	beforeEach(() => {
+		testRoot = mkdtempSync(join(tmpdir(), "pi-runtime-suite-"));
+		vi.stubEnv(ENV_AGENT_DIR, testRoot);
+	});
 
 	afterEach(async () => {
-		while (cleanups.length > 0) {
-			await cleanups.pop()?.();
+		try {
+			while (cleanups.length > 0) {
+				await cleanups.pop()?.();
+			}
+		} finally {
+			vi.unstubAllEnvs();
+			rmSync(testRoot, { recursive: true, force: true });
 		}
 	});
 
@@ -42,8 +54,7 @@ describe("AgentSessionRuntime characterization", () => {
 		extensionFactory: ExtensionFactory,
 		options?: { cwd?: string; bootstrapModel?: boolean; bootstrapThinkingLevel?: boolean },
 	) {
-		const tempDir =
-			options?.cwd ?? join(tmpdir(), `pi-runtime-suite-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+		const tempDir = options?.cwd ?? testRoot;
 		mkdirSync(tempDir, { recursive: true });
 
 		const faux = registerFauxProvider({
@@ -115,9 +126,6 @@ describe("AgentSessionRuntime characterization", () => {
 		cleanups.push(async () => {
 			await runtime.dispose();
 			faux.unregister();
-			if (existsSync(tempDir)) {
-				rmSync(tempDir, { recursive: true, force: true });
-			}
 		});
 
 		return { runtime, faux, tempDir };
@@ -341,7 +349,7 @@ describe("AgentSessionRuntime characterization", () => {
 		expect(runtime.session.sessionFile).toBe(originalSessionFile);
 
 		events.length = 0;
-		const otherDir = join(tmpdir(), `pi-runtime-other-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+		const otherDir = join(testRoot, "other");
 		mkdirSync(otherDir, { recursive: true });
 		const otherSession = SessionManager.create(otherDir);
 		otherSession.appendMessage({ role: "user", content: [{ type: "text", text: "other" }], timestamp: Date.now() });
@@ -455,8 +463,7 @@ describe("AgentSessionRuntime characterization", () => {
 	});
 
 	it("duplicates the current active branch in-memory when forking at the current position", async () => {
-		const tempDir = join(tmpdir(), `pi-runtime-suite-in-memory-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-		mkdirSync(tempDir, { recursive: true });
+		const tempDir = testRoot;
 
 		const faux = registerFauxProvider({
 			models: [
@@ -523,9 +530,6 @@ describe("AgentSessionRuntime characterization", () => {
 		cleanups.push(async () => {
 			await runtime.dispose();
 			faux.unregister();
-			if (existsSync(tempDir)) {
-				rmSync(tempDir, { recursive: true, force: true });
-			}
 		});
 
 		await runtime.session.prompt("hello");
@@ -572,8 +576,8 @@ describe("AgentSessionRuntime characterization", () => {
 	});
 
 	it("updates the runtime session cwd on cross-cwd session replacement", async () => {
-		const firstDir = join(tmpdir(), `pi-runtime-cwd-a-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-		const secondDir = join(tmpdir(), `pi-runtime-cwd-b-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+		const firstDir = join(testRoot, "first");
+		const secondDir = join(testRoot, "second");
 		mkdirSync(firstDir, { recursive: true });
 		mkdirSync(secondDir, { recursive: true });
 		const { runtime, faux, tempDir } = await createRuntimeForTest(() => {}, { cwd: firstDir });

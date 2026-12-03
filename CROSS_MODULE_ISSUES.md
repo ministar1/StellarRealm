@@ -4,6 +4,10 @@
 
 旧 p2 单独读取凭证并通过 Durable 组装请求。现在 p2 页面从当前 sr 会话读取消息、设置和状态，浏览器操作交给同一套交互命令。验证时，在一端通过 `/model` 或 `/resume` 切换模型或会话，另一端应同步显示，下一条输入应写入同一份 sr 历史。
 
+## 网页项目列表出现运行时测试目录
+
+单独运行 `agent-session-runtime.test.ts` 时，测试虽然给运行时传了临时 `agentDir`，但预先创建的 `SessionManager.create(cwd)` 仍将会话写入用户配置目录。测试现在为每个用例单独设置 `PI_CODING_AGENT_DIR`，结束时清理会话和工作目录。网页选择器会跳过失效目录和旧测试生成的临时路径。验证时，单独运行该测试文件，检查外层配置目录没有新增会话，再从网页“打开项目”恢复一个正常项目的会话。
+
 ## Windows 上缺失的 MCP 命令只显示连接已关闭
 
 Windows 的 `cross-spawn` 可以先启动命令解释器，然后才报告目标命令的 `ENOENT`。stdio 传输层现在将进程错误随关闭事件传给客户端，使等待初始化的请求收到原始错误。在 Windows 上运行 `packages/coding-agent/test/mcp-command.test.ts` 可验证服务器列表中的错误原因。
