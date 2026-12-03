@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
-import { lstat, mkdtemp, open, readdir, readlink, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, open, readdir, readlink, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { SessionInfo } from "../../core/session-manager.ts";
+import { detectSupportedImageMimeType } from "../../utils/mime.ts";
 import { getPathComparisonKey, pathsEqual } from "../../utils/paths.ts";
 
 const run = promisify(execFile);
@@ -45,13 +46,44 @@ export async function browseDirectory(project: string, value: string) {
 	return { cwd, parent: dirname(cwd), directories: directories.sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
-export async function saveAttachment(name: string, data: string) {
+export interface WebAttachment {
+	name: string;
+	bytes: Buffer;
+	mimeType: string | null;
+}
+
+export function webAttachment(name: string, bytes: Buffer): WebAttachment {
+	return { name: basename(name) || "附件", bytes, mimeType: detectSupportedImageMimeType(bytes) };
+}
+
+export async function readPastedImage(file: string): Promise<WebAttachment> {
+	if (!isAbsolute(file) || /^(?:\\\\|\/\/)/.test(file) || !/\.(?:png|jpe?g|gif|webp|bmp)$/i.test(file))
+		throw new Error("请选择本机图片文件");
+	const handle = await open(file, "r");
+	try {
+		const info = await handle.stat();
+		if (!info.isFile() || info.size > 12 * 1024 * 1024) throw new Error("图片过大或无法读取");
+		const image = webAttachment(file, await handle.readFile());
+		if (!image.mimeType) throw new Error("不支持此图片格式");
+		return image;
+	} finally {
+		await handle.close();
+	}
+}
+
+export async function saveAttachment(name: string, bytes: Buffer) {
 	const suffix = basename(name)
 		.replace(/[<>:"/\\|?*\p{Cc}]/gu, "_")
 		.slice(-110);
 	const directory = await mkdtemp(join(tmpdir(), "sr-attachment-"));
 	const file = join(directory, `file-${suffix || "attachment"}`);
-	await writeFile(file, Buffer.from(data, "base64"), { mode: 0o600 });
+	try {
+		await writeFile(file, bytes, { mode: 0o600 });
+	} catch (error) {
+		await rm(file, { force: true });
+		await rmdir(directory);
+		throw error;
+	}
 	return file;
 }
 

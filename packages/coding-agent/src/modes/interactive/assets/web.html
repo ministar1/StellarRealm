@@ -22,6 +22,7 @@
 					<div class="sidebar-start"><button id="new-session" class="nav-link new-session" data-command="/new" data-icon="plus">新会话</button></div>
 					<button class="nav-link group-row" id="group" aria-expanded="true" data-icon="folder">当前项目</button>
 					<div id="sessions"></div>
+					<button class="nav-link group-row" id="archives" data-icon="archive">已归档会话</button>
 				</nav>
 			</div>
 			<footer class="drawer-foot">
@@ -59,6 +60,7 @@
 				<div class="queued" id="queued" hidden></div>
 				<form class="composer" id="composer">
 					<div class="file-completion" id="completions" hidden></div>
+					<div class="draft-attachments" id="attachments" aria-label="待发送附件" hidden></div>
 					<textarea class="draft-editor" id="draft" rows="1" aria-label="消息" placeholder="给 StellarRealm 发消息…"></textarea>
 					<div class="composer-bar">
 						<label class="round attach" data-icon="plus" aria-label="添加附件" title="添加附件"><input type="file" id="files" multiple hidden></label>

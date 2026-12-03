@@ -22,6 +22,8 @@ let editQueue = Promise.resolve();
 let draftTimer;
 let draftTask;
 let acknowledged = -1;
+let uploadQueue = Promise.resolve();
+let sending = false;
 
 function el(tag, className, text) {
 	const node = document.createElement(tag);
@@ -66,6 +68,7 @@ const glyphs = {
 	stop: "M6 6h12v12H6z",
 	folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
 	list: "M4 6h2m3 0h11M4 12h2m3 0h11M4 18h2m3 0h11",
+	archive: "M3 4h18v5H3zM5 9v11h14V9M9 13h6",
 	theme: "M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14z",
 	search: "M18 18l4 4m-4-11a7 7 0 1 1-14 0 7 7 0 0 1 14 0z",
 	command: "M8 8H5a3 3 0 1 1 3-3v14a3 3 0 1 1-3-3h14a3 3 0 1 1-3 3V5a3 3 0 1 1 3 3H8z",
@@ -125,7 +128,7 @@ function flushDraft() {
 function sizeEditor() {
 	editor.style.height = "auto";
 	editor.style.height = Math.min(editor.scrollHeight, 195) + "px";
-	byId("send").disabled = !editor.value.trim() || !state?.id || Boolean(state.dialog);
+	byId("send").disabled = sending || (!editor.value.trim() && !state?.attachments?.length) || !state?.id || Boolean(state.dialog);
 }
 editor.addEventListener("input", () => {
 	sizeEditor();
@@ -135,9 +138,18 @@ editor.addEventListener("input", () => {
 });
 editor.addEventListener("blur", flushDraft);
 const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 55;
-new ResizeObserver(() => {
-	scroller.style.paddingBottom = byId("dock").offsetHeight + "px";
-}).observe(byId("dock"));
+const dock = byId("dock");
+const panels = byId("session-panels");
+const statusHandle = byId("status-drawer").querySelector(".edge-handle");
+const drawerLayout = new ResizeObserver(() => {
+	const height = dock.offsetHeight + "px";
+	scroller.style.paddingBottom = height;
+	const drawerLeft = panels.getBoundingClientRect().left - statusHandle.offsetWidth;
+	const overlapsComposer = byId("composer").getBoundingClientRect().right > drawerLeft;
+	panels.style.setProperty("--dock-clearance", overlapsComposer ? height : "0px");
+});
+drawerLayout.observe(dock);
+drawerLayout.observe(statusHandle);
 
 function layoutSheet(mode, title, settings = false) {
 	sheetMode = mode;
@@ -222,8 +234,8 @@ function searchList(container, rows, placeholder, emptyText) {
 	search.focus();
 }
 
-async function sendEditorAction(type, value, id) {
-	const result = await action(type, { value }, id);
+async function sendEditorAction(type, value, id, attachments) {
+	const result = await action(type, { value, attachments }, id);
 	if (!result?.sessionInfo || state.id !== id || state.dialog) return;
 	const sections = result.sessionInfo;
 	layoutSheet("info", sections[0].title);
@@ -665,6 +677,92 @@ function paintTranscript() {
 	}
 	if (atBottom && !empty) scroller.scrollTop = scroller.scrollHeight;
 }
+function manageSession(file, title, archived, id = state.id) {
+	layoutSheet("manage-session", title);
+	const change = async (type) => {
+		await flushDraft();
+		await action(type, { value: file }, id);
+		if (archived && state.id === id) await archives();
+		else closeLocal();
+	};
+	sheetBody.append(
+		button(archived ? "取消归档" : "归档会话", () => change(archived ? "restore" : "archive")),
+		button("彻底删除会话…", () => {
+			layoutSheet("delete-session", "彻底删除会话？");
+			sheetBody.append(
+				el("p", "", "“" + title + "”及其独占的附件将被永久删除。"),
+				button("取消", () => manageSession(file, title, archived, id)),
+				button("彻底删除", () => change("deleteSession")),
+			);
+			sheetBody.querySelector("button").focus();
+		}),
+	);
+	sheetBody.querySelector("button").focus();
+}
+async function archives() {
+	const id = state.id;
+	const rows = await action("archives", {}, id);
+	if (state.id !== id || state.dialog) return;
+	layoutSheet("archives", "已归档会话");
+	searchList(sheetBody, rows.map((item) => ({
+		label: item.label,
+		run: () => manageSession(item.value, item.label, true, id),
+	})), "查找归档会话", "当前项目没有已归档会话");
+}
+byId("archives").onclick = () => run(archives);
+
+function sessionRow(label, file, current, saved) {
+	const id = state.id;
+	const row = el("div", "session-row");
+	const open = button(label, () => current ? editor.focus() : action("resume", { value: file }, id), "nav-link");
+	if (current) open.setAttribute("aria-current", "page");
+	row.append(open);
+	if (saved) {
+		const more = button("⋯", () => manageSession(file, label, false, id), "session-more");
+		more.setAttribute("aria-label", label + " · 会话操作");
+		more.title = "会话操作";
+		row.append(more);
+	}
+	return row;
+}
+
+function paintAttachments(items, session) {
+	const list = byId("attachments");
+	const ids = new Set(items.map((item) => item.id));
+	for (const tile of [...list.children]) {
+		if (!ids.has(tile.dataset.id)) tile.remove();
+	}
+	for (const item of items) {
+		if ([...list.children].some((tile) => tile.dataset.id === item.id)) continue;
+		const tile = el("div", "draft-attachment");
+		tile.dataset.id = item.id;
+		tile.title = item.name;
+		if (item.image) {
+			const img = el("img");
+			img.alt = item.name;
+			tile.append(img);
+			run(async () => {
+				const image = await action("attachmentPreview", { value: item.id }, session);
+				if (tile.isConnected) img.src = "data:" + image.mimeType + ";base64," + image.data;
+			});
+		} else tile.append(el("span", "", item.name));
+		const remove = button("×", async () => {
+			await action("removeAttachment", { value: item.id }, session);
+			if (state.id === session) {
+				state.attachments = state.attachments.filter((attachment) => attachment.id !== item.id);
+				paintAttachments(state.attachments, session);
+				sizeEditor();
+				editor.focus();
+			}
+		}, "attachment-remove");
+		remove.setAttribute("aria-label", "移除 " + item.name);
+		remove.title = "移除";
+		tile.append(remove);
+		list.append(tile);
+	}
+	list.hidden = !items.length;
+}
+
 let previousSessions;
 function paint(frame) {
 	const switched = state?.id !== frame.id;
@@ -686,22 +784,21 @@ function paint(frame) {
 		return;
 	}
 	const project = frame.cwd.split(/[\\/]/).filter(Boolean).pop() || frame.cwd;
-	const first = messages.find((item) => item.role === "user")?.blocks.find((block) => block.type === "text")?.text;
+	const firstUser = messages.find((item) => item.role === "user");
+	const first = firstUser?.blocks.find((block) => block.type === "text")?.text ||
+		(firstUser?.blocks.some((block) => block.type === "image") ? "图片" : undefined);
 	const title = frame.name || first?.split("\n")[0] || "新会话";
 	document.title = (title === "新会话" ? project : title) + " · StellarRealm";
 	byId("title").textContent = title;
 	byId("project").textContent = project;
 	byId("cwd").textContent = document.querySelector(".title-cwd").textContent = frame.cwd;
-	const sidebarKey = JSON.stringify([frame.sessions, title, frame.file]);
+	const saved = frame.saved;
+	const sidebarKey = JSON.stringify([frame.sessions, title, frame.file, saved]);
 	if (previousSessions !== sidebarKey) {
 		previousSessions = sidebarKey;
-		const active = button(title, () => editor.focus(), "nav-link");
-		active.setAttribute("aria-current", "page");
 		byId("sessions").replaceChildren(
-			active,
-			...frame.sessions.map((item) =>
-				button(item.label.trim(), () => action("resume", { value: item.value }), "nav-link"),
-			),
+			sessionRow(title, frame.file, true, saved),
+			...frame.sessions.map((item) => sessionRow(item.label.trim(), item.value, false, true)),
 		);
 	}
 	if ((switched || (!draftTask && !localEdits && version > acknowledged)) && editor.value !== frame.draft)
@@ -728,6 +825,7 @@ function paint(frame) {
 	byId("thinking").textContent = fields["思考强度"] === "—" ? "思考强度" : fields["思考强度"];
 	byId("usage").textContent = fields["上下文占用"] === "—" ? "" : fields["上下文占用"];
 	byId("context").value = Number(/([\d.]+)%/.exec(fields["上下文占用"])?.[1]) || 0;
+	paintAttachments(frame.attachments, frame.id);
 	sizeEditor();
 	paintTranscript();
 	paintDialog(frame.dialog);
@@ -899,9 +997,13 @@ document.addEventListener("click", (event) => {
 	run(actions[node.dataset.action]);
 });
 async function submit(followUp = false) {
-	if (!state?.id || state.dialog || !editor.value.trim()) return;
+	const id = state?.id;
+	await uploadQueue;
+	if (!id || state.id !== id || state.dialog || sending) return;
+	const attachments = state.attachments.map((item) => item.id);
 	const text = editor.value;
-	const id = state.id;
+	if (!text.trim() && !attachments.length) return;
+	sending = true;
 	clearTimeout(draftTimer);
 	draftTask = undefined;
 	editor.value = "";
@@ -909,7 +1011,11 @@ async function submit(followUp = false) {
 	byId("completions").hidden = true;
 	try {
 		await enqueue(async () => {
-			await sendEditorAction(followUp ? "followUp" : "submit", text, id);
+			await sendEditorAction(followUp ? "followUp" : "submit", text, id, attachments);
+			if (id === state.id && attachments.length) {
+				state.attachments = state.attachments.filter((item) => !attachments.includes(item.id));
+				paintAttachments(state.attachments, id);
+			}
 			acknowledged = Math.max(acknowledged, version);
 		});
 	} catch (error) {
@@ -918,6 +1024,9 @@ async function submit(followUp = false) {
 			sizeEditor();
 		}
 		throw error;
+	} finally {
+		sending = false;
+		sizeEditor();
 	}
 }
 byId("composer").onsubmit = (event) => {
@@ -971,10 +1080,7 @@ document.addEventListener("keydown", (event) => {
 		else run(commandMenu);
 	}
 });
-async function attach(files) {
-	const id = state?.id;
-	if (!id || state.dialog) return;
-	await flushDraft();
+async function attach(files, id) {
 	for (const file of files) {
 		if (file.size > 12 * 1024 * 1024 - 256) throw new Error("附件过大");
 		const data = await new Promise((resolve, reject) => {
@@ -983,28 +1089,68 @@ async function attach(files) {
 			reader.onerror = reject;
 			reader.readAsDataURL(file);
 		});
-		await action("attach", { name: file.name, data }, id);
+		await uploadAttachment("attach", { name: file.name, data }, id);
 	}
-	editor.focus();
+	if (state.id === id) editor.focus();
+}
+async function uploadAttachment(type, data, id) {
+	const item = await action(type, data, id);
+	if (state.id === id && !state.attachments.some((other) => other.id === item.id)) {
+		state.attachments = [...state.attachments, item];
+		paintAttachments(state.attachments, id);
+		sizeEditor();
+	}
+}
+function queueUpload(fn) {
+	const id = state?.id;
+	if (!id || state.dialog) return;
+	uploadQueue = uploadQueue.then(() => fn(id)).catch((error) => notify(error.message));
 }
 byId("files").onchange = (event) => {
 	const files = [...event.target.files];
 	event.target.value = "";
-	run(() => attach(files));
+	queueUpload((id) => attach(files, id));
 };
 editor.onpaste = (event) => {
-	if (event.clipboardData.files.length) {
+	const transfer = event.clipboardData;
+	if (!transfer) return;
+	const files = [...transfer.files];
+	if (!files.length) {
+		for (const item of transfer.items) {
+			const file = item.kind === "file" && item.getAsFile();
+			if (file) files.push(file);
+		}
+	}
+	if (files.length) {
 		event.preventDefault();
-		run(() => attach([...event.clipboardData.files]));
+		queueUpload((id) => attach(files, id));
+		return;
+	}
+	const text = transfer.getData("text/plain");
+	const path = text.trim().replace(/^"([^"]+)"$/, "$1");
+	if (/^(?:[a-z]:[\\/]|\/(?!\/))[^\r\n]+\.(?:png|jpe?g|gif|webp|bmp)$/i.test(path)) {
+		event.preventDefault();
+		queueUpload(async (id) => {
+			try {
+				await uploadAttachment("attachImagePath", { value: path }, id);
+			} catch (error) {
+				if (state.id === id) {
+					editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, "end");
+					editor.dispatchEvent(new Event("input"));
+				}
+				throw error;
+			}
+		});
 	}
 };
 app.ondragover = (event) => {
 	if ([...event.dataTransfer.types].includes("Files")) event.preventDefault();
 };
 app.ondrop = (event) => {
-	if (event.dataTransfer.files.length) {
+	const files = [...event.dataTransfer.files];
+	if (files.length) {
 		event.preventDefault();
-		run(() => attach([...event.dataTransfer.files]));
+		queueUpload((id) => attach(files, id));
 	}
 };
 void display();

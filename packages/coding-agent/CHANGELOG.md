@@ -19,6 +19,8 @@
 
 ### Fixed
 
+- The web chat keeps its welcome screen, messages and composer in place when the status panel opens. Pasted images have removable previews and are sent as image content.
+- Added web sidebar actions to archive, restore and permanently delete project sessions. Permanent deletion cleans up managed attachments after their last session reference.
 - The web session menu shows a persistent session report and searchable, selectable tree entries and fork messages. Removed the command reference drawer from the chat.
 - The web project picker skips unavailable working directories and old runtime-test projects. Runtime tests now keep their session history in a temporary profile.
 - Fixed WSL detection in terminals that start the shell without the WSL environment variables (for example from a systemd user service): the Windows keybinding defaults (`alt+v` image paste, `ctrl+q` follow-up) and the footer's branch polling for repos under `/mnt/<drive>` now apply there too, because all WSL checks share one detection that falls back to `/proc/version`.

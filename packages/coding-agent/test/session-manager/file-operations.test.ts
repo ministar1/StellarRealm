@@ -498,11 +498,12 @@ describe("SessionManager session file creation", () => {
 		const session = SessionManager.create(tempDir, sessionDir);
 		const modelChangeId = session.appendModelChange("anthropic", "claude-sonnet-4-5");
 
-		chmodSync(sessionDir, 0o555);
+		const reservedFile = session.getSessionFile()!;
+		writeFileSync(reservedFile, "reserved");
 		try {
 			expect(() => session.appendMessage(userMsg("first question"))).toThrow();
 		} finally {
-			chmodSync(sessionDir, 0o755);
+			rmSync(reservedFile);
 		}
 		expect(session.getLeafId()).toBe(modelChangeId);
 		expect(session.getEntries().map((entry) => entry.id)).toEqual([modelChangeId]);

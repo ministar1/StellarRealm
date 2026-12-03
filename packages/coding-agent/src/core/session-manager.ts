@@ -15,6 +15,7 @@ import { randomUUID } from "crypto";
 import {
 	appendFileSync,
 	closeSync,
+	constants,
 	createReadStream,
 	existsSync,
 	mkdirSync,
@@ -38,7 +39,14 @@ import {
 	createCompactionSummaryMessage,
 	createCustomMessage,
 } from "./messages.ts";
+import { registerAttachmentSession, sessionFileNames } from "./session-files.ts";
 export const CURRENT_SESSION_VERSION = 3;
+
+function writeSessionEntry(fd: number, file: string, entry: FileEntry): void {
+	const line = JSON.stringify(entry);
+	registerAttachmentSession(file, line);
+	writeFileSync(fd, `${line}\n`);
+}
 
 export interface SessionHeader {
 	type: "session";
@@ -632,6 +640,12 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 	if (!existsSync(resolvedFilePath)) return [];
 
 	const entries: FileEntry[] = [];
+	const appendLine = (line: string) => {
+		const entry = parseSessionEntryLine(line);
+		if (!entry) return;
+		if (entries[0]?.type === "session") registerAttachmentSession(resolvedFilePath, line);
+		entries.push(entry);
+	};
 	let pending = "";
 	const fd = openSync(resolvedFilePath, "r");
 	try {
@@ -647,8 +661,7 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 			let lineStart = 0;
 			let newlineIndex = text.indexOf("\n", lineStart);
 			while (newlineIndex !== -1) {
-				const entry = parseSessionEntryLine(pending + text.slice(lineStart, newlineIndex));
-				if (entry) entries.push(entry);
+				appendLine(pending + text.slice(lineStart, newlineIndex));
 				pending = "";
 				lineStart = newlineIndex + 1;
 				newlineIndex = text.indexOf("\n", lineStart);
@@ -657,8 +670,7 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 		}
 
 		pending += decoder.end();
-		const finalEntry = parseSessionEntryLine(pending);
-		if (finalEntry) entries.push(finalEntry);
+		appendLine(pending);
 	} finally {
 		closeSync(fd);
 	}
@@ -755,8 +767,7 @@ export function findMostRecentSession(sessionDir: string, cwd?: string): string 
 	const resolvedSessionDir = normalizePath(sessionDir);
 	const resolvedCwd = cwd ? resolvePath(cwd) : undefined;
 	try {
-		const files = readdirSync(resolvedSessionDir)
-			.filter((file) => file.endsWith(".jsonl"))
+		const files = sessionFileNames(readdirSync(resolvedSessionDir))
 			.map((file) => join(resolvedSessionDir, file))
 			.map((path) => ({ path, mtime: statSync(path).mtimeMs }))
 			.sort((a, b) => b.mtime - a.mtime);
@@ -832,6 +843,8 @@ async function buildSessionInfo(
 					continue;
 				}
 
+				registerAttachmentSession(filePath, line);
+
 				// Extract session name (use latest, including explicit clears)
 				if (entry.type === "session_info") {
 					name = entry.name?.trim() || undefined;
@@ -849,7 +862,13 @@ async function buildSessionInfo(
 				if (!isMessageWithContent(message)) continue;
 				if (message.role !== "user" && message.role !== "assistant") continue;
 
-				const textContent = extractTextContent(message);
+				const textContent =
+					extractTextContent(message) ||
+					(message.role === "user" &&
+					Array.isArray(message.content) &&
+					message.content.some((block) => block.type === "image")
+						? "图片"
+						: "");
 				if (!textContent) continue;
 
 				allMessages.push(textContent);
@@ -954,14 +973,13 @@ async function listSessionsFromDir(
 	dir: string,
 	onProgress?: SessionListProgress,
 	signal?: AbortSignal,
+	archived = false,
 ): Promise<SessionInfo[]> {
 	signal?.throwIfAborted();
 	if (!existsSync(dir)) return [];
 
 	try {
-		const dirEntries = await readdir(dir);
-		const files = dirEntries
-			.filter((file) => file.endsWith(".jsonl"))
+		const files = sessionFileNames(await readdir(dir), archived)
 			.sort((a, b) => b.localeCompare(a))
 			.map((file) => ({ path: join(dir, file) }));
 		const total = files.length;
@@ -1138,7 +1156,7 @@ export class SessionManager {
 		const fd = openSync(this.sessionFile, "w");
 		try {
 			for (const entry of this.fileEntries) {
-				writeFileSync(fd, `${JSON.stringify(entry)}\n`);
+				writeSessionEntry(fd, this.sessionFile, entry);
 			}
 		} finally {
 			closeSync(fd);
@@ -1169,6 +1187,15 @@ export class SessionManager {
 		return this.sessionFile;
 	}
 
+	/** Check a sidebar target without loading transcripts or accepting a path outside this project. */
+	isSavedProjectSession(file = this.sessionFile): boolean {
+		if (!file?.endsWith(".jsonl")) return false;
+		if (file === this.sessionFile) return this.persist && this.flushed;
+		if (file !== join(this.sessionDir, basename(file))) return false;
+		const header = readSessionHeaderForDiscovery(file);
+		return Boolean(header && (this.usesDefaultSessionDir() || sessionCwdMatches(header.cwd, this.cwd)));
+	}
+
 	/**
 	 * A new session file is created only once the session contains a user or assistant message.
 	 * Setup entries alone (model, thinking level, system prompt) stay in memory so opening and
@@ -1189,14 +1216,19 @@ export class SessionManager {
 			const fd = openSync(this.sessionFile, "wx");
 			try {
 				for (const e of this.fileEntries) {
-					writeFileSync(fd, `${JSON.stringify(e)}\n`);
+					writeSessionEntry(fd, this.sessionFile, e);
 				}
 			} finally {
 				closeSync(fd);
 			}
 			this.flushed = true;
 		} else {
-			appendFileSync(this.sessionFile, `${JSON.stringify(entry)}\n`);
+			const fd = openSync(this.sessionFile, constants.O_APPEND | constants.O_WRONLY);
+			try {
+				writeSessionEntry(fd, this.sessionFile, entry);
+			} finally {
+				closeSync(fd);
+			}
 		}
 	}
 
@@ -1882,7 +1914,7 @@ export class SessionManager {
 			writeFileSync(fd, `${JSON.stringify(newHeader)}\n`);
 			for (const entry of sourceEntries) {
 				if (entry.type !== "session") {
-					writeFileSync(fd, `${JSON.stringify(entry)}\n`);
+					writeSessionEntry(fd, newSessionFile, entry);
 				}
 			}
 		} finally {
@@ -1929,6 +1961,7 @@ export class SessionManager {
 		sessionDir?: string,
 		onProgress?: SessionListProgress,
 		signal?: AbortSignal,
+		archived = false,
 	): Promise<SessionInfo[]> {
 		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
 		const filterCwd = sessionDir !== undefined && !pathsEqual(dir, getDefaultSessionDirPath(cwd));
@@ -1937,7 +1970,7 @@ export class SessionManager {
 		const progress: SessionListProgress | undefined = onProgress
 			? (loaded, total, partialSessions) => onProgress(loaded, total, partialSessions?.filter(includeSession))
 			: undefined;
-		const sessions = (await listSessionsFromDir(dir, progress, signal)).filter(includeSession);
+		const sessions = (await listSessionsFromDir(dir, progress, signal, archived)).filter(includeSession);
 		return sortSessionInfos(sessions);
 	}
 
@@ -1987,7 +2020,7 @@ export class SessionManager {
 				MAX_CONCURRENT_SESSION_DISCOVERY_LOADS,
 				async (dir) => {
 					try {
-						return (await readdir(dir)).filter((file) => file.endsWith(".jsonl")).map((file) => join(dir, file));
+						return sessionFileNames(await readdir(dir)).map((file) => join(dir, file));
 					} catch {
 						return [];
 					}

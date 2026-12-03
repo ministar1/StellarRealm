@@ -134,8 +134,12 @@ export type WebAction =
 	| {
 			type:
 				| "draft"
-				| "submit"
-				| "followUp"
+				| "attachmentPreview"
+				| "removeAttachment"
+				| "attachImagePath"
+				| "archive"
+				| "restore"
+				| "deleteSession"
 				| "command"
 				| "complete"
 				| "project"
@@ -145,21 +149,40 @@ export type WebAction =
 				| "diff";
 			value: string;
 	  }
+	| { type: "submit" | "followUp"; value: string; attachments?: string[] }
 	| { type: "keys"; value: string[] }
 	| { type: "toggle"; value: string; checked: boolean }
 	| { type: "attach"; name: string; data: string }
-	| { type: "stop" | "projects" | "changes" };
+	| { type: "stop" | "projects" | "changes" | "archives" };
 
 export function parseAction(body: unknown): WebAction | undefined {
 	if (!body || typeof body !== "object" || !("type" in body)) return;
 	switch (body.type) {
 		case "stop":
+		case "archives":
 		case "projects":
 		case "changes":
 			return { type: body.type };
-		case "draft":
 		case "submit":
-		case "followUp":
+		case "followUp": {
+			if (!("value" in body) || typeof body.value !== "string") return;
+			if (!("attachments" in body)) return { type: body.type, value: body.value };
+			const ids = body.attachments;
+			if (
+				Array.isArray(ids) &&
+				ids.every((id): id is string => typeof id === "string") &&
+				new Set(ids).size === ids.length
+			)
+				return { type: body.type, value: body.value, attachments: ids };
+			break;
+		}
+		case "draft":
+		case "attachmentPreview":
+		case "removeAttachment":
+		case "attachImagePath":
+		case "archive":
+		case "restore":
+		case "deleteSession":
 		case "command":
 		case "complete":
 		case "diff":

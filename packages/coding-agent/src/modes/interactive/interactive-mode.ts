@@ -113,6 +113,7 @@ import {
 	type MissingSessionCwdChoice,
 	MissingSessionCwdError,
 } from "../../core/session-cwd.ts";
+import { deleteSessionPermanently, removeManagedFile } from "../../core/session-files.ts";
 import {
 	type SessionEntry,
 	type SessionListProgress,
@@ -143,7 +144,15 @@ import { hasWebUi, uiText } from "../../utils/ui-text.ts";
 import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
 import { dialogKind, dialogList, dialogText, type WebAction, webHistory, webMessage } from "../web/session-view.ts";
 import { WebTerminal } from "../web/web-terminal.ts";
-import { browseDirectory, listProjectSessions, saveAttachment, workspaceChanges } from "../web/workspace.ts";
+import {
+	browseDirectory,
+	listProjectSessions,
+	readPastedImage,
+	saveAttachment,
+	type WebAttachment,
+	webAttachment,
+	workspaceChanges,
+} from "../web/workspace.ts";
 import { reportBug } from "./bug-report.ts";
 import { createChatViewport } from "./chat-viewport.ts";
 import { ArminComponent } from "./components/armin.ts";
@@ -284,6 +293,7 @@ type ExtensionDialogComponent = Component & { dispose?(): void };
 
 type CompactionQueuedMessage = {
 	text: string;
+	images?: ImageContent[];
 	mode: "steer" | "followUp";
 };
 
@@ -619,6 +629,8 @@ export class InteractiveMode {
 	private webDialogIds = new WeakMap<Component, number>();
 	private nextWebDialogId = 1;
 	private webSwitching = false;
+	private webAttachments = new Map<string, WebAttachment>();
+	private webAttachmentSession?: string;
 	private managedToolStatusStarted = false;
 
 	// Streaming message tracking
@@ -2343,6 +2355,7 @@ export class InteractiveMode {
 	private async rebindCurrentSession(options: { renderBeforeBind?: boolean } = {}): Promise<void> {
 		const session = this.session;
 		this.sessionSidebar?.setSession(session.sessionManager);
+		if (this.webAttachmentSession !== session.sessionManager.getSessionId()) this.webAttachments.clear();
 
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
@@ -3490,7 +3503,13 @@ export class InteractiveMode {
 			cwd: manager.getCwd(),
 			name: manager.getSessionName(),
 			file: manager.getSessionFile(),
+			saved: manager.isSavedProjectSession(),
 			sessions: this.sessionSidebar?.getSavedSessions() ?? [],
+			attachments: Array.from(this.webAttachments, ([id, item]) => ({
+				id,
+				name: item.name,
+				image: Boolean(item.mimeType),
+			})),
 			draft: this.editor.getExpandedText?.() ?? this.editor.getText(),
 			busy: this.session.isStreaming || this.session.isBashRunning || this.session.isCompacting,
 			queued: [...steering, ...followUp],
@@ -3516,6 +3535,11 @@ export class InteractiveMode {
 	}
 
 	private async webAction(action: WebAction, dialogId?: number): Promise<unknown> {
+		if (action.type === "attachmentPreview") {
+			const item = this.webAttachments.get(action.value);
+			if (!item?.mimeType) return false;
+			return { mimeType: item.mimeType, data: item.bytes.toString("base64") };
+		}
 		const dialog = this.currentWebDialog();
 		if (dialogId !== dialog?.id) return false;
 		if (dialog) {
@@ -3529,6 +3553,20 @@ export class InteractiveMode {
 		}
 		if (this.webSwitching) return false;
 		const manager = this.sessionManager;
+		if ((action.type === "submit" || action.type === "followUp") && action.attachments?.length) {
+			this.webSwitching = true;
+			try {
+				await this.submitWebAttachments(
+					action.value,
+					action.attachments,
+					action.type === "followUp" ? "followUp" : "steer",
+				);
+			} finally {
+				this.webSwitching = false;
+				this.ui.requestRender();
+			}
+			return;
+		}
 		switch (action.type) {
 			case "draft":
 				this.editor.setText(action.value);
@@ -3587,6 +3625,43 @@ export class InteractiveMode {
 				return workspaceChanges(manager.getCwd());
 			case "diff":
 				return workspaceChanges(manager.getCwd(), action.value);
+			case "archives":
+				return (
+					await SessionManager.list(manager.getCwd(), manager.getSessionDir(), undefined, undefined, true)
+				).map((item) => ({ value: item.path, label: item.name || item.firstMessage || "新会话" }));
+			case "archive":
+			case "restore":
+			case "deleteSession": {
+				this.webSwitching = true;
+				try {
+					const file = action.value;
+					const current = file === manager.getSessionFile();
+					if (!manager.isSavedProjectSession(file) || !(await fs.promises.lstat(file)).isFile()) return false;
+					if (manager !== this.sessionManager || this.currentWebDialog()) return false;
+					const marker = `${file}.archived`;
+					if (action.type === "restore") {
+						await fs.promises.rm(marker, { force: true });
+					} else {
+						if (current) {
+							if (this.session.isStreaming || this.session.isCompacting || this.session.isBashRunning)
+								throw new Error("请先停止当前任务，再操作这个会话");
+							await this.handleClearCommand();
+							if (this.sessionManager.getSessionFile() === file) return false;
+						}
+						if (action.type === "archive") {
+							await fs.promises.writeFile(marker, "", { mode: 0o600, flag: "a" });
+						} else {
+							const { steering, followUp } = this.getAllQueuedMessages();
+							await deleteSessionPermanently(file, [this.editor.getText(), ...steering, ...followUp].join("\n"));
+						}
+					}
+				} finally {
+					this.webSwitching = false;
+					this.sessionSidebar?.refresh();
+					this.ui.requestRender();
+				}
+				break;
+			}
 			case "projects":
 				return listProjectSessions(manager.getCwd(), await this.listAllSessions());
 			case "project":
@@ -3609,17 +3684,78 @@ export class InteractiveMode {
 				}
 				break;
 			}
-			case "attach": {
-				const file = await saveAttachment(action.name, action.data);
+			case "attach":
+			case "attachImagePath": {
+				const attachment =
+					action.type === "attach"
+						? webAttachment(action.name, Buffer.from(action.data, "base64"))
+						: await readPastedImage(action.value);
 				if (manager !== this.sessionManager || this.currentWebDialog()) return false;
-				const draft = this.editor.getText();
-				this.editor.setText((draft ? `${draft}\n` : "") + file);
-				break;
+				this.webAttachmentSession = manager.getSessionId();
+				const id = crypto.randomUUID();
+				this.webAttachments.set(id, attachment);
+				this.ui.requestRender();
+				return { id, name: attachment.name, image: Boolean(attachment.mimeType) };
 			}
+			case "removeAttachment":
+				this.webAttachments.delete(action.value);
+				break;
 			default:
 				return false;
 		}
 		this.ui.requestRender();
+	}
+
+	private async submitWebAttachments(value: string, ids: string[], mode: "steer" | "followUp"): Promise<void> {
+		const session = this.session;
+		const manager = this.sessionManager;
+		const items = ids.map((id) => {
+			const item = this.webAttachments.get(id);
+			if (!item) throw new Error("附件已更改，请重试");
+			return item;
+		});
+		const files: string[] = [];
+		const images: ImageContent[] = [];
+		try {
+			for (const item of items) {
+				if (item.mimeType)
+					images.push({ type: "image", mimeType: item.mimeType, data: item.bytes.toString("base64") });
+				else files.push(await saveAttachment(item.name, item.bytes));
+			}
+			if (manager !== this.sessionManager || this.currentWebDialog()) throw new Error("会话已切换，请重试");
+			const text = [value.trim(), ...files].filter(Boolean).join("\n");
+			if (session.isCompacting) {
+				this.queueCompactionMessage(text, mode, images);
+			} else {
+				this.flushPendingBashComponents();
+				await new Promise<void>((resolve, reject) => {
+					let accepted = false;
+					void session
+						.prompt(text, {
+							images,
+							streamingBehavior: mode,
+							preflightResult: () => {
+								accepted = true;
+								resolve();
+							},
+						})
+						.catch((error: unknown) => {
+							if (accepted) this.showError(error instanceof Error ? error.message : String(error));
+							else reject(error);
+						});
+				});
+				this.editor.addToHistory?.(text);
+			}
+		} catch (error) {
+			await Promise.all(files.map(removeManagedFile));
+			throw error;
+		}
+		if (manager === this.sessionManager) {
+			for (const id of ids) this.webAttachments.delete(id);
+			this.editor.setText("");
+			// A queued message can be discarded before it reaches history. Keep ownership discoverable.
+			if (files.length) manager.appendCustomEntry("sr-web-attachments", files);
+		}
 	}
 
 	private notifyWeb(text: string): void {
@@ -5320,8 +5456,8 @@ export class InteractiveMode {
 		return allQueued.length;
 	}
 
-	private queueCompactionMessage(text: string, mode: "steer" | "followUp"): void {
-		this.compactionQueuedMessages.push({ text, mode });
+	private queueCompactionMessage(text: string, mode: "steer" | "followUp", images?: ImageContent[]): void {
+		this.compactionQueuedMessages.push({ text, mode, images });
 		this.editor.addToHistory?.(text);
 		this.editor.setText("");
 		this.updatePendingMessagesDisplay();
@@ -5365,9 +5501,9 @@ export class InteractiveMode {
 					if (this.isExtensionCommand(message.text)) {
 						await this.session.prompt(message.text);
 					} else if (message.mode === "followUp") {
-						await this.session.followUp(message.text);
+						await this.session.followUp(message.text, message.images);
 					} else {
-						await this.session.steer(message.text);
+						await this.session.steer(message.text, message.images);
 					}
 				}
 				this.updatePendingMessagesDisplay();
@@ -5395,7 +5531,7 @@ export class InteractiveMode {
 
 			// Start a prompt when idle, or queue it into a run still finishing compaction.
 			const promptPromise = this.session
-				.prompt(firstPrompt.text, { streamingBehavior: firstPrompt.mode })
+				.prompt(firstPrompt.text, { streamingBehavior: firstPrompt.mode, images: firstPrompt.images })
 				.catch((error) => {
 					restoreQueue(error);
 				});
@@ -5405,9 +5541,9 @@ export class InteractiveMode {
 				if (this.isExtensionCommand(message.text)) {
 					await this.session.prompt(message.text);
 				} else if (message.mode === "followUp") {
-					await this.session.followUp(message.text);
+					await this.session.followUp(message.text, message.images);
 				} else {
-					await this.session.steer(message.text);
+					await this.session.steer(message.text, message.images);
 				}
 			}
 			this.updatePendingMessagesDisplay();

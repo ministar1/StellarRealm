@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { unlink } from "node:fs/promises";
 import {
 	type Component,
 	Container,
@@ -13,6 +12,7 @@ import {
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 import { KeybindingsManager } from "../../../core/keybindings.ts";
+import { deleteSessionPermanently } from "../../../core/session-files.ts";
 import type { SessionInfo, SessionListProgress } from "../../../core/session-manager.ts";
 import { canonicalizePath, getPathComparisonKey, shortenHomePath } from "../../../utils/paths.ts";
 import { uiText } from "../../../utils/ui-text.ts";
@@ -719,7 +719,7 @@ async function deleteSessionFile(
 
 	// Fallback to permanent deletion
 	try {
-		await unlink(sessionPath);
+		await deleteSessionPermanently(sessionPath, "");
 		return { ok: true, method: "unlink" };
 	} catch (err) {
 		const unlinkError = err instanceof Error ? err.message : String(err);
