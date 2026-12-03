@@ -29,6 +29,7 @@ describe("issue #7829 invalid settings warning", () => {
 				options: { startupDiagnostics },
 				chatContainer,
 				outputPad: 1,
+				notifyWeb: vi.fn(),
 				ui: { requestRender: vi.fn() },
 				version: "test",
 				showWarning: (InteractiveMode.prototype as unknown as { showWarning(message: string): void }).showWarning,

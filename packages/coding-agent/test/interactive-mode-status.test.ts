@@ -81,6 +81,7 @@ describe("InteractiveMode.showStatus", () => {
 	test("coalesces immediately-sequential status messages", () => {
 		const fakeThis: any = {
 			chatContainer: new Container(),
+			notifyWeb: vi.fn(),
 			ui: { requestRender: vi.fn() },
 			lastStatusSpacer: undefined,
 			lastStatusText: undefined,
@@ -100,6 +101,7 @@ describe("InteractiveMode.showStatus", () => {
 	test("appends a new status line if something else was added in between", () => {
 		const fakeThis: any = {
 			chatContainer: new Container(),
+			notifyWeb: vi.fn(),
 			ui: { requestRender: vi.fn() },
 			lastStatusSpacer: undefined,
 			lastStatusText: undefined,
