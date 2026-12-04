@@ -45,22 +45,19 @@ function windowsArgument(value) {
 
 export function writeWindowsShortcut(desktop, argv, distro) {
 	const args = distro ? ["--distribution", distro, "--cd", app, "--exec", ...argv] : argv.slice(1);
-	const iconPath = distro ? execFileSync("wslpath", ["-w", icon("ico")], { encoding: "utf8" }).trimEnd() : icon("ico");
+	const windowsPath = (path) => distro ? execFileSync("wslpath", ["-w", path], { encoding: "utf8" }).trimEnd() : path;
 	return powershell(
 		`
 $p = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $path = Join-Path $p.desktop ($p.name + '.lnk')
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
 if ((Test-Path -LiteralPath $path) -and $link.Description -ne $p.description) { throw "Shortcut already exists: $path" }
-if ($p.wsl) {
-    $link.TargetPath = Join-Path ([Environment]::SystemDirectory) 'wsl.exe'
-    $link.WorkingDirectory = [Environment]::SystemDirectory
-} else {
-    $link.TargetPath = $p.node
-    $link.WorkingDirectory = $p.app
-}
-$link.Arguments = $p.arguments
-$link.IconLocation = $p.icon + ',0'
+$system = [Environment]::SystemDirectory
+$program = if ($p.wsl) { Join-Path $system 'wsl.exe' } else { $p.node }
+$link.WorkingDirectory = if ($p.wsl) { $system } else { $p.app }
+$link.TargetPath = Join-Path $system 'wscript.exe'
+$link.Arguments = '//nologo "' + $p.script + '" "' + $program + '" ' + $p.arguments
+if (-not $link.IconLocation -or $link.IconLocation -eq ',0') { $link.IconLocation = $p.icon + ',0' }
 $link.Description = $p.description
 $link.Save()
 $path`,
@@ -71,7 +68,8 @@ $path`,
 			app,
 			node: argv[0],
 			arguments: args.map(windowsArgument).join(" "),
-			icon: iconPath,
+			script: windowsPath(join(app, "scripts", "launch-hidden.js")),
+			icon: windowsPath(icon("ico")),
 			wsl: Boolean(distro),
 		},
 	);
@@ -92,7 +90,7 @@ function writeLinuxShortcut(desktop, staging, argv) {
 			"[Desktop Entry]",
 			"Type=Application",
 			`Name=${name}`,
-			"Terminal=true",
+			"Terminal=false",
 			`Exec=${desktopValue(argv.map(desktopArgument).join(" "))}`,
 			`Path=${desktopValue(app)}`,
 			`Icon=${desktopValue(icon("png"))}`,
@@ -127,9 +125,7 @@ function writeMacShortcut(desktop, staging, argv) {
 <key>CFBundleIconFile</key><string>stellarrealm.icns</string>
 <key>LSUIElement</key><true/>
 </dict></plist>\n`,
-		"Contents/MacOS/launch":
-			'#!/bin/sh\nexec /usr/bin/open -b com.apple.Terminal "$(dirname "$0")/../Resources/Launch.command"\n',
-		"Contents/Resources/Launch.command": `#!/bin/sh\ncd ${shellArgument(app)} || exit 1\nexec ${argv.map(shellArgument).join(" ")}\n`,
+		"Contents/MacOS/launch": `#!/bin/sh\ncd ${shellArgument(app)} || exit 1\nexec ${argv.map(shellArgument).join(" ")}\n`,
 		"Contents/Resources/stellarrealm.icns": readFileSync(icon("icns")),
 	};
 	const bundle = join(staging, "launcher.app");

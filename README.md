@@ -52,7 +52,7 @@ macOS 和 Linux 使用与 Windows 相同的 npm 安装和模型准备命令，�
 npm run setup:web
 ```
 
-输入 `y` 会在当前用户的桌面创建「StellarRealm 网页版」，按回车跳过。双击快捷方式会打开默认浏览器，终端会显示本次会话的私有链接。服务已在运行时会直接打开已有实例。默认端口是 `8788`，在设置时指定 `PORT` 可把该端口保存到快捷方式。
+输入 `y` 会在当前用户的桌面创建「StellarRealm 网页版」，按回车跳过。双击快捷方式会在后台启动服务并打开默认浏览器。再次双击会打开已有实例。关闭最后一个网页标签后，桌面启动的服务会自动结束。默认端口是 `8788`，在设置时指定 `PORT` 可把该端口保存到快捷方式。
 
 支持 Windows、macOS、Linux 图形桌面，以及启用 Windows 互操作的 WSL。移动仓库或更换 Node 后，重新运行设置即可更新入口。已选定创建时可直接运行 `npm run setup:web -- --create-shortcut`。源码入口也支持 `npm --prefix apps/p2 start -- --project <项目路径>`。详见[网页版启动与旧数据说明](apps/p2/README.md)。
 

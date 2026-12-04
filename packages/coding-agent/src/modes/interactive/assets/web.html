@@ -19,10 +19,11 @@
 			</div></header>
 			<div class="session-scroll">
 				<nav class="sidebar-nav" aria-label="项目会话">
-					<div class="sidebar-start"><button id="new-session" class="nav-link new-session" data-command="/new" data-icon="plus">新会话</button></div>
-					<button class="nav-link group-row" id="group" aria-expanded="true" data-icon="folder">当前项目</button>
-					<div id="sessions"></div>
-					<button class="nav-link group-row" id="archives" data-icon="archive">已归档会话</button>
+					<div class="sidebar-start">
+						<button id="new-session" class="nav-link new-session" data-command="/new" data-icon="plus">新会话</button>
+						<button class="nav-link" data-action="directory" data-icon="folderPlus">添加项目</button>
+					</div>
+					<div id="projects"></div>
 				</nav>
 			</div>
 			<footer class="drawer-foot">
@@ -38,7 +39,7 @@
 	<main class="main new-session-view" id="main">
 		<header class="topbar">
 			<button class="icon-button menu sidebar-open" data-action="sidebar" data-icon="sidebar" aria-label="打开侧栏"></button>
-			<div class="title"><h1 id="title"></h1><button class="title-cwd" data-action="directory"></button></div>
+			<div class="title"><h1 id="title"></h1><span class="title-cwd"></span></div>
 			<span class="offline" id="offline" role="status"></span>
 			<button class="icon-button" id="workspace" data-action="changes" data-icon="folder" aria-label="工作区改动" title="工作区改动"></button>
 			<button class="icon-button" id="options" data-action="options" data-icon="more" aria-label="会话选项"></button>
@@ -48,23 +49,30 @@
 			<div class="chat-view"><div class="scroller" id="scroller">
 				<div class="hero" id="hero">
 					<div class="hero-title"><h2>想让 StellarRealm 做什么？</h2></div>
-					<div class="new-session-choices">
-						<button class="project-pick" data-action="projects" data-icon="list"><span id="project"></span> ›</button>
-						<button class="cwd-pick" data-action="directory" data-icon="folder"><span id="cwd"></span> ›</button>
-					</div>
+					<p class="hero-cwd" id="cwd" aria-label="当前工作目录"></p>
 					<button class="button" id="login" data-command="/login" hidden>登录模型提供方</button>
 				</div>
 				<div class="messages" id="messages" hidden></div>
+				<div class="run-status" id="run-status" hidden>
+					<div id="running-tools"></div>
+					<div class="working-status" role="status">
+						<svg class="working-stars" viewBox="24 62 210 136" aria-hidden="true">
+							<circle cx="40" cy="122" r="10"/><circle cx="60" cy="181" r="8"/><circle cx="111" cy="172" r="8"/><circle cx="120" cy="128" r="8"/><circle cx="149" cy="103" r="8"/><circle cx="182" cy="80" r="8"/><circle cx="217" cy="91" r="8"/>
+						</svg>
+						<span>正在思考</span>
+					</div>
+				</div>
 			</div></div>
 			<div class="dock" id="dock"><div class="composer-wrap">
 				<div class="queued" id="queued" hidden></div>
 				<form class="composer" id="composer">
-					<div class="file-completion" id="completions" hidden></div>
+					<div class="file-completion" id="completions" role="listbox" aria-label="输入建议" hidden></div>
 					<div class="draft-attachments" id="attachments" aria-label="待发送附件" hidden></div>
-					<textarea class="draft-editor" id="draft" rows="1" aria-label="消息" placeholder="给 StellarRealm 发消息…"></textarea>
+					<textarea class="draft-editor" id="draft" rows="1" role="combobox" aria-label="消息" aria-autocomplete="list" aria-controls="completions" aria-expanded="false" placeholder="给 StellarRealm 发消息…"></textarea>
 					<div class="composer-bar">
 						<label class="round attach" data-icon="plus" aria-label="添加附件" title="添加附件"><input type="file" id="files" multiple hidden></label>
 						<span class="spacer"></span>
+						<button class="delivery-mode" id="delivery-mode" type="button" value="followUp" aria-label="引导当前任务" aria-pressed="false" hidden>排队</button>
 						<button class="round stop" type="button" id="stop" data-icon="stop" aria-label="停止" hidden></button>
 						<button class="round send" type="submit" id="send" data-icon="send" aria-label="发送" disabled></button>
 					</div>
@@ -86,13 +94,19 @@
 			<button class="edge-handle" aria-expanded="true" aria-controls="status-panel" title="点击或左右拖动以展开、收起会话状态">状态</button>
 			<aside id="status-panel" aria-labelledby="status-title">
 				<header class="side-panel-head sheet-head"><h2 id="status-title">会话状态</h2><button class="icon-button" data-close-drawer data-icon="close" aria-label="收起会话状态"></button></header>
-				<dl id="fields" class="status-fields" tabindex="0"></dl>
+				<div class="status-body" tabindex="0">
+					<section class="subscription-usage" id="subscription-usage" aria-labelledby="subscription-title" hidden>
+						<div class="subscription-heading"><h3 id="subscription-title">OpenAI 订阅用量</h3><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">用量页 ↗</a></div>
+						<div id="subscription-windows"></div>
+					</section>
+					<dl id="fields" class="status-fields"></dl>
+				</div>
 			</aside>
 		</div>
 	</div>
 </div>
 <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
-	<header class="sheet-head"><h2 id="sheet-title"></h2><button class="button" id="settings-back" hidden>返回上一级</button><button class="icon-button" id="close" data-icon="close" aria-label="关闭"></button></header>
+	<header class="sheet-head"><h2 id="sheet-title"></h2><button class="button" id="defer-dialog" hidden>稍后处理</button><button class="button" id="settings-back" hidden>返回上一级</button><button class="icon-button" id="close" data-icon="close" aria-label="关闭"></button></header>
 	<div class="sheet-body" id="sheet-body"></div>
 </dialog>
 <dialog class="sheet setting-guide" id="setting-guide" aria-labelledby="guide-title">

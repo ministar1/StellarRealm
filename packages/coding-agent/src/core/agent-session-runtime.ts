@@ -40,6 +40,11 @@ export type CreateAgentSessionRuntimeFactory = (options: {
 	projectTrustContext?: ProjectTrustContext;
 }) => Promise<CreateAgentSessionRuntimeResult>;
 
+type SessionOpenTarget = { cwd: string } | { file: string; cwdOverride?: string };
+export type PreparedSession = (
+	projectTrustContext: (cwd: string) => ProjectTrustContext,
+) => Promise<AgentSessionRuntime>;
+
 /**
  * Thrown when /import references a JSONL file path that does not exist.
  */
@@ -242,6 +247,50 @@ export class AgentSessionRuntime {
 		return { cancelled: false };
 	}
 
+	/** Check the outgoing session's hooks while its UI can answer them. A draft can keep the opener
+	 * until submission without allocating a session manager or loading project resources. */
+	async prepareOpenSession(target: SessionOpenTarget): Promise<PreparedSession | undefined> {
+		const resume = "file" in target;
+		const reason = resume ? "resume" : "new";
+		if ((await this.emitBeforeSwitch(reason, resume ? target.file : undefined)).cancelled) return;
+		const createManager = resume
+			? () => SessionManager.open(target.file, undefined, target.cwdOverride)
+			: this.newSessionFactory(target.cwd);
+		const previousCwd = this.cwd;
+		const agentDir = this.services.agentDir;
+		const previousSessionFile = this.session.sessionFile;
+		const createRuntime = this.createRuntime;
+		return (projectTrustContextFactory) => {
+			const manager = createManager();
+			return createAgentSessionRuntime(
+				createRuntime,
+				{
+					cwd: manager.getCwd(),
+					agentDir,
+					sessionManager: manager,
+					sessionStartEvent: { type: "session_start", reason, previousSessionFile },
+					projectTrustContext: projectTrustContextFactory(manager.getCwd()),
+				},
+				previousCwd,
+			);
+		};
+	}
+
+	async openSession(
+		target: SessionOpenTarget,
+		projectTrustContextFactory: (cwd: string) => ProjectTrustContext,
+	): Promise<AgentSessionRuntime | undefined> {
+		const open = await this.prepareOpenSession(target);
+		return open?.(projectTrustContextFactory);
+	}
+
+	private newSessionFactory(cwd: string): () => SessionManager {
+		const current = this.session.sessionManager;
+		const sessionDir =
+			!pathsEqual(cwd, this.cwd) && current.usesDefaultSessionDir() ? undefined : current.getSessionDir();
+		return current.isPersisted() ? () => SessionManager.create(cwd, sessionDir) : () => SessionManager.inMemory(cwd);
+	}
+
 	async newSession(options?: {
 		cwd?: string;
 		projectTrustContextFactory?: (cwd: string) => ProjectTrustContext;
@@ -255,13 +304,9 @@ export class AgentSessionRuntime {
 		}
 
 		const previousSessionFile = this.session.sessionFile;
-		const current = this.session.sessionManager;
 		const cwd = options?.cwd ?? this.cwd;
-		const sessionDir =
-			!pathsEqual(cwd, this.cwd) && current.usesDefaultSessionDir() ? undefined : current.getSessionDir();
-		const sessionManager = current.isPersisted()
-			? SessionManager.create(cwd, sessionDir)
-			: SessionManager.inMemory(cwd);
+		const createManager = this.newSessionFactory(cwd);
+		const sessionManager = createManager();
 		assertSessionCwdExists(sessionManager, this.cwd);
 		if (options?.parentSession) {
 			sessionManager.newSession({ parentSession: options.parentSession });
@@ -458,14 +503,10 @@ export class AgentSessionRuntime {
  */
 export async function createAgentSessionRuntime(
 	createRuntime: CreateAgentSessionRuntimeFactory,
-	options: {
-		cwd: string;
-		agentDir: string;
-		sessionManager: SessionManager;
-		sessionStartEvent?: SessionStartEvent;
-	},
+	options: Parameters<CreateAgentSessionRuntimeFactory>[0],
+	fallbackCwd = options.cwd,
 ): Promise<AgentSessionRuntime> {
-	assertSessionCwdExists(options.sessionManager, options.cwd);
+	assertSessionCwdExists(options.sessionManager, fallbackCwd);
 	const result = await createRuntime(options);
 	return new AgentSessionRuntime(
 		result.session,

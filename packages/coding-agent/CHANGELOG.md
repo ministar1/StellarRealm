@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Desktop web shortcuts open the browser without a terminal window and stop their agent process after the last tab closes. The project menu can archive all conversations or remove the project from the sidebar and permanently delete its conversations, including archived ones.
+
 - Grouped related options on the web settings page. The help buttons now open explanations with worked examples, and the Chinese interface uses the term “skill” throughout.
 - Made Inkstone the default theme. Its dark palette uses warm text and teal accents. Existing theme preferences use `inkstone` for `dark` and `system` for `light`, unless a custom theme supplies that name. [Inkstone](docs/themes.md#inkstone)
 - Fullscreen mode shows model, thinking level, context, tool calls, response timing and footer details on separate rows in a bordered panel at the top right. Output speed excludes time spent waiting for the first token.
@@ -12,7 +14,11 @@
 
 ### Added
 
+- The web sidebar remembers projects and opens them above the existing list. Sessions can run concurrently across projects, with indicators for active work, completion and pending input. The directory picker has a configurable starting directory.
 - Restored the p2 desktop chat, project sidebar, settings and change previews as a Chinese browser frontend for the live StellarRealm session. Use `--web` at startup or `/web` within a session. The browser and terminal share the draft, model, project and session history. The bottom-right session status panel shows the terminal metrics, including output speed in `tps`, and can be collapsed.
+- The web status panel shows five-hour and weekly OpenAI subscription usage. Sign in once for usage when using the direct ChatGPT login. The composer stays in place when the panel opens and notices fade after two seconds.
+- The web composer suggests project files as you type `@`. A button switches between queuing and steering while the agent works. The chat shows a seven-star working indicator, running tools and assistant updates, with tool history folded between updates.
+- Web projects use their folder names and support personal aliases. New web conversations generate editable titles from the first message. Archived sessions are available in the first settings pane.
 - Added `screenshot_web` and `preview_pdf` for trusted local projects. Configured pages can be rendered automatically after changes and inspected in the next model request. [Visual preview](docs/visual-preview.md)
 - Added a collapsible project session sidebar with Chinese navigation hints to fullscreen mode. Press `F6` to choose a session or `Alt+S` to toggle the sidebar.
 - Added **Startup updates** under `/settings` → **Notices** (`notices.updates`) to turn off automatic changelogs and update notices. Use `/changelog` to view Pi's release history on demand.
@@ -20,6 +26,9 @@
 
 ### Fixed
 
+- Long fallback titles and previously saved titles display a plain ellipsis in web session lists.
+
+- Selecting a web conversation preserves its sidebar position and clears its completion indicator. The new conversation button reopens the project's draft. Its first message creates a sidebar entry.
 - The web chat keeps its welcome screen, messages and composer in place when the status panel opens. Pasted images have removable previews and are sent as image content.
 - Added web sidebar actions to archive, restore and permanently delete project sessions. Permanent deletion cleans up managed attachments after their last session reference.
 - The web session menu shows a persistent session report and searchable, selectable tree entries and fork messages. Removed the command reference drawer from the chat.

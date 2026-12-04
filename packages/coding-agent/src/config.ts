@@ -429,6 +429,17 @@ export function getPackageDir(): string {
 	return findNodePackageDir(__dirname);
 }
 
+/** Initial directory of the web project picker, including when sr was launched from another project. */
+export function getStellarRealmDirectory(): string {
+	const dir = getPackageDir();
+	const root = resolve(dir, "../..");
+	return basename(dir) === "coding-agent" &&
+		basename(dirname(dir)) === "packages" &&
+		existsSync(join(root, "apps", "p2"))
+		? root
+		: dir;
+}
+
 /**
  * Get path to built-in themes directory (shipped with package)
  * - For Bun binary: theme/ next to executable

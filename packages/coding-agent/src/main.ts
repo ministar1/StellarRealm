@@ -617,11 +617,11 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
 
 export interface MainOptions {
 	extensionFactories?: InlineExtension[];
-	web?: { port: number; openBrowser: boolean };
+	web?: { port: number; openBrowser: boolean; terminal?: WebTerminal };
 }
 
 export async function main(cliArgs: string[], options?: MainOptions) {
-	const terminal = new WebTerminal();
+	const terminal = options?.web?.terminal ?? new WebTerminal();
 	try {
 		return await withInteractiveLocale(terminal.locale, () => runMain(cliArgs, options, terminal));
 	} finally {

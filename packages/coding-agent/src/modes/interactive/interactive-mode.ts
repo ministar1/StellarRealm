@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
+import type { AuthEvent, AuthPrompt, ProviderAuthInteraction } from "@earendil-works/pi-ai";
 import {
 	type AssistantMessage,
 	type ImageContent,
@@ -136,20 +136,27 @@ import { parseGitUrl } from "../../utils/git.ts";
 import { ensurePngTranscoder } from "../../utils/image-convert.ts";
 import { openBrowser } from "../../utils/open-browser.ts";
 import { getCwdRelativePath, pathsEqual, resolvePath, shortenHomePath } from "../../utils/paths.ts";
+import { sessionDisplayTitle } from "../../utils/session-title.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { loadAllHighlightLanguages } from "../../utils/syntax-highlight.ts";
 import { stripBom } from "../../utils/text.ts";
 import { ensureTool, type ToolStatus } from "../../utils/tools-manager.ts";
 import { hasWebUi, uiText } from "../../utils/ui-text.ts";
 import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
-import { dialogKind, dialogList, dialogText, type WebAction, webHistory, webMessage } from "../web/session-view.ts";
-import { WebTerminal } from "../web/web-terminal.ts";
+import {
+	dialogKind,
+	dialogList,
+	type WebAction,
+	type WebSessionRow,
+	webHistory,
+	webMessage,
+} from "../web/session-view.ts";
+import { dialogText, WebTerminal } from "../web/web-terminal.ts";
 import {
 	browseDirectory,
 	listProjectSessions,
 	readPastedImage,
 	saveAttachment,
-	type WebAttachment,
 	webAttachment,
 	workspaceChanges,
 } from "../web/workspace.ts";
@@ -237,6 +244,7 @@ interface Expandable {
 
 interface ActiveEditor extends EditorComponent {
 	getCursor?(): { line: number; col: number };
+	onSubmit?: (text: string, streamingBehavior?: "steer" | "followUp") => void | Promise<void>;
 }
 
 interface WorkingStatusEditor extends EditorComponent {
@@ -625,12 +633,11 @@ export class InteractiveMode {
 	private lastStatusSpacer: Spacer | undefined = undefined;
 	private lastStatusText: ThemedText | undefined = undefined;
 	private lastStatusMessage = "";
-	private webNotice?: { text: string; sequence: number };
+	private webNotice?: { text: string; sequence: number; createdAt: number };
 	private webDialogIds = new WeakMap<Component, number>();
 	private nextWebDialogId = 1;
 	private webSwitching = false;
-	private webAttachments = new Map<string, WebAttachment>();
-	private webAttachmentSession?: string;
+	private webInputReady = false;
 	private managedToolStatusStarted = false;
 
 	// Streaming message tracking
@@ -746,6 +753,11 @@ export class InteractiveMode {
 	}
 	private get settingsManager() {
 		return this.session.settingsManager;
+	}
+
+	private get webTerminal(): WebTerminal | undefined {
+		const terminal = this.ui.terminal;
+		return terminal instanceof WebTerminal && terminal.workspace.changed ? terminal : undefined;
 	}
 
 	constructor(runtimeHost: AgentSessionRuntime, options: InteractiveModeOptions = {}) {
@@ -1178,12 +1190,45 @@ export class InteractiveMode {
 		const terminal = this.ui.terminal;
 		if (terminal instanceof WebTerminal) {
 			terminal.session = {
-				id: () => this.sessionManager.getSessionId(),
-				state: () => this.webState(),
+				manager: () => this.sessionManager,
+				settings: () => this.settingsManager,
+				context: () => this.session.createReplacedSessionContext(),
+				pendingText: () => {
+					const { steering, followUp } = this.getAllQueuedMessages();
+					return [this.editor.getText(), ...steering, ...followUp].join("\n");
+				},
+				row: () => this.webSessionRow(terminal),
+				foreground: (active) => this.setWebForeground(terminal, active),
+				rename: (name) => this.session.setSessionName(name),
+				canReuseDraft: () =>
+					!this.webSwitching &&
+					!this.pendingUserInputs.length &&
+					this.session.isIdle &&
+					!this.webSessionRow(terminal),
+				canRemove: () =>
+					this.webInputReady &&
+					this.session.isIdle &&
+					!this.session.isBashRunning &&
+					!this.currentWebDialog() &&
+					!this.pendingUserInputs.length,
+				dispose: async () => {
+					this.isShuttingDown = true;
+					this.stop();
+					this.onInputCallback?.("");
+					await this.runtimeHost.dispose();
+				},
+				shutdown: () => this.shutdown(),
+				state: (editor = terminal) => this.webState(editor),
 				history: () =>
-					webHistory(this.sessionManager, this.hideThinkingBlock, this.settingsManager.getShowImages()),
-				action: (action, dialogId) => this.webAction(action, dialogId),
+					webHistory(
+						this.sessionManager,
+						this.hideThinkingBlock,
+						this.settingsManager.getShowImages(),
+						terminal.workspace.id(terminal),
+					),
+				action: (action, dialogId, signal, editor) => this.webAction(action, dialogId, signal, editor),
 			};
+			terminal.workspace.track(terminal);
 		}
 		this.ui.setSuspendSignalHandler(() => this.handleCtrlZ());
 		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
@@ -1196,7 +1241,8 @@ export class InteractiveMode {
 		this.themeController.applyFromSettings();
 		// The header and startup notices bake theme colors into their text, so build them once the terminal
 		// reported its colors. This ends at the terminal's DA1 reply, or after 100 ms if it answers nothing.
-		await this.themeController.waitForTerminalColors();
+		if (!(terminal instanceof WebTerminal) || terminal.hasLocalTerminal)
+			await this.themeController.waitForTerminalColors();
 
 		// Add header with keybindings from config (unless silenced)
 		if (this.shouldShowStartupHeader()) {
@@ -1301,11 +1347,7 @@ export class InteractiveMode {
 		this.renderInitialMessages();
 
 		// Set up theme file watcher
-		onThemeChange(() => {
-			this.ui.invalidate();
-			this.updateEditorBorderColor();
-			this.ui.requestRender();
-		});
+		if (!this.webTerminal || this.webTerminal.workspace.active === this.webTerminal) this.watchTheme();
 
 		// Set up git branch watcher (uses provider instead of footer)
 		this.footerDataProvider.onBranchChange(() => {
@@ -1316,6 +1358,7 @@ export class InteractiveMode {
 		await this.updateAvailableProviderCount();
 
 		// Flush the completed startup state before loading the remaining syntax grammars.
+		this.webInputReady = true;
 		this.ui.renderNow();
 		void loadAllHighlightLanguages().then(() => {
 			if (!this.isInitialized) return;
@@ -1432,9 +1475,15 @@ export class InteractiveMode {
 			}
 		}
 
-		// Main interactive loop
-		while (true) {
+		await this.runInputLoop();
+		// The initial session can be archived while other sessions still use this process.
+		if (this.webTerminal) await this.webTerminal.workspace.lifetime.promise;
+	}
+
+	private async runInputLoop(): Promise<void> {
+		while (!this.isShuttingDown) {
 			const userInput = await this.getUserInput();
+			if (this.isShuttingDown) return;
 			try {
 				await this.session.prompt(userInput);
 			} catch (error: unknown) {
@@ -2354,8 +2403,9 @@ export class InteractiveMode {
 
 	private async rebindCurrentSession(options: { renderBeforeBind?: boolean } = {}): Promise<void> {
 		const session = this.session;
+		const terminal = this.webTerminal;
 		this.sessionSidebar?.setSession(session.sessionManager);
-		if (this.webAttachmentSession !== session.sessionManager.getSessionId()) this.webAttachments.clear();
+		if (terminal) terminal.workspace.track(terminal);
 
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
@@ -3488,40 +3538,312 @@ export class InteractiveMode {
 		return { component, list, id };
 	}
 
-	private webState() {
+	private webSubscriptionProvider() {
+		const provider = this.session.model?.provider;
+		if (
+			(provider === "openai" || provider === "openai-codex") &&
+			this.session.modelRuntime.isUsingSubscription(provider)
+		)
+			return provider;
+		return undefined;
+	}
+
+	private watchTheme(): void {
+		onThemeChange(() => {
+			this.ui.invalidate();
+			this.updateEditorBorderColor();
+			this.ui.requestRender();
+		});
+	}
+
+	private setWebForeground(terminal: WebTerminal, active: boolean): void {
+		if (!active) {
+			this.unregisterSignalHandlers();
+			this.programResume?.clear();
+			this.ui.stop({ preserveScreen: true });
+			return;
+		}
+		this.registerSignalHandlers();
+		setRegisteredThemes(this.session.resourceLoader.getThemes().themes);
+		setKeybindings(this.keybindings);
+		this.watchTheme();
+		this.ui.start();
+		this.themeController.applyFromSettings();
+		this.updateTerminalTitle();
+		this.programResume?.reportAgain();
+		terminal.setProgramStatus(terminal.status);
+		terminal.setProgress(this.settingsManager.getShowTerminalProgress() && !this.session.isIdle);
+		this.ui.requestRender(true);
+	}
+
+	private webSessionRow(terminal: WebTerminal): WebSessionRow | undefined {
 		const manager = this.sessionManager;
+		const saved = manager.isSavedProjectSession();
+		const activity = this.sessionSidebar?.getCurrentActivity();
+		if (!saved && !activity?.hasMessages) return undefined;
+		return {
+			id: terminal.workspace.id(terminal),
+			file: manager.getSessionFile(),
+			label: this.sessionSidebar?.getCurrentTitle() || manager.getSessionName() || "新会话",
+			saved,
+			modified: activity?.modified || Date.parse(manager.getHeader()!.timestamp),
+			status: terminal.sidebarStatus,
+		};
+	}
+
+	private async openWebDraft(terminal: WebTerminal): Promise<void> {
+		const workspace = terminal.workspace;
+		if (workspace.isManaging(undefined, terminal.cwd)) return;
+		if (terminal.draft && !terminal.session) return;
+		const cwd = terminal.cwd!;
+		const existing = workspace.findDraft(cwd);
+		if (existing) {
+			workspace.focus(existing);
+			return;
+		}
+		const open = await this.runtimeHost.prepareOpenSession({ cwd });
+		if (!open || workspace.active !== terminal) return;
+		const next = new WebTerminal(false, terminal);
+		const ui = new TuiMainScreen(next, this.settingsManager.getShowHardwareCursor());
+		const editor = new CustomEditor(ui, getEditorTheme(), this.keybindings);
+		if (this.autocompleteProvider) editor.setAutocompleteProvider(this.autocompleteProvider);
+		ui.addChild(new Text(`新会话 · ${cwd}`, 1, 0));
+		ui.addChild(editor);
+		ui.setFocus(editor);
+		editor.onChange = () => workspace.changed?.();
+		const dispatch = async (action: WebAction) => {
+			try {
+				return await workspace.source(next)?.action(action, undefined, undefined, next);
+			} catch (error) {
+				ui.addChild(new Text(error instanceof Error ? error.message : String(error), 1, 0));
+				ui.requestRender();
+				return false;
+			}
+		};
+		editor.onSubmit = async (value) => {
+			if ((await dispatch({ type: "submit", value })) === false) editor.setText(value);
+		};
+		// Let the full interactive mode handle configured app and extension shortcuts.
+		const bindings = this.keybindings.getEffectiveConfig();
+		const shortcuts = Object.entries(bindings).flatMap(([name, keys]) =>
+			name.startsWith("app.") && keys ? keys : [],
+		);
+		for (const key of this.session.extensionRunner.getShortcuts(bindings).keys()) shortcuts.push(key as KeyId);
+		editor.onExtensionShortcut = (data) => {
+			if (!shortcuts.some((key) => matchesKey(data, key))) return false;
+			void dispatch({ type: "keys", value: [data] });
+			return true;
+		};
+		next.draft = {
+			id: crypto.randomUUID(),
+			cwd,
+			open,
+			text: () => editor.getExpandedText(),
+			setText: (value) => {
+				editor.setText(value);
+				ui.requestRender();
+			},
+			foreground: (active) => (active ? ui.start() : ui.stop({ preserveScreen: true })),
+		};
+		workspace.focus(next);
+	}
+
+	private async openWebSession(
+		terminal: WebTerminal,
+		target: Parameters<AgentSessionRuntime["openSession"]>[0],
+		withSession?: (ctx: ReturnType<AgentSession["createReplacedSessionContext"]>) => Promise<void>,
+	): Promise<{ cancelled: boolean }> {
+		const workspace = terminal.workspace;
+		const draft = terminal.session ? undefined : terminal.draft;
+		const materialize = !!draft && "cwd" in target && pathsEqual(draft.cwd, target.cwd);
+		if (workspace.active !== terminal) return { cancelled: true };
+		if ("file" in target && workspace.isManaging(target.file)) return { cancelled: true };
+		const live = "file" in target && workspace.findFile(target.file);
+		if (live) {
+			workspace.focus(live);
+			if (withSession) await withSession(live.session!.context());
+			return { cancelled: false };
+		}
+		if (workspace.opening) return { cancelled: true };
+		workspace.opening = true;
+		let runtime: AgentSessionRuntime | undefined;
+		let next: WebTerminal | undefined;
+		let ready: Promise<void>;
+		let mode: InteractiveMode;
+		try {
+			if ("file" in target && (!fs.existsSync(target.file) || fs.existsSync(`${target.file}.archived`))) {
+				const project = workspace.projectForFile(target.file);
+				if (project) workspace.refresh(project.cwd);
+				throw new Error("会话已归档或删除，请重新选择");
+			}
+			const trust = (cwd: string) => this.createProjectTrustContext(cwd);
+			runtime = materialize ? await draft.open(trust) : await this.runtimeHost.openSession(target, trust);
+			if (!runtime) return { cancelled: true };
+			if (workspace.active !== terminal) {
+				await runtime.dispose();
+				return { cancelled: true };
+			}
+			next = materialize ? terminal : new WebTerminal(false, terminal);
+			mode = new InteractiveMode(runtime, {
+				terminal: next,
+				initialThemeSetting: this.options.initialThemeSetting,
+				tuiMode: this.options.tuiMode,
+				programResumeToken: this.options.programResumeToken,
+				programResumeFlags: this.options.programResumeFlags,
+			});
+			if (materialize) {
+				draft.foreground(false);
+				mode.editor.setText(draft.text());
+			} else workspace.focus(next);
+			ready = mode.init();
+		} catch (error) {
+			await runtime?.dispose();
+			throw error;
+		} finally {
+			workspace.opening = false;
+		}
+		try {
+			await ready;
+		} catch (error) {
+			if (!materialize && workspace.active === next) workspace.focus(terminal);
+			if (!next.session) {
+				mode.stop();
+				await runtime.dispose();
+			}
+			if (materialize) {
+				await workspace.unbind(next);
+				if (workspace.active === next) draft.foreground(true);
+				workspace.changed?.();
+			} else await workspace.remove(next);
+			throw error;
+		}
+		if (materialize) {
+			next.draft = undefined;
+			workspace.changed?.();
+		}
+		mode.showRuntimeDiagnostics(runtime.takeUnreportedDiagnostics());
+		void mode.runInputLoop();
+		if (withSession) await withSession(runtime.session.createReplacedSessionContext());
+		return { cancelled: false };
+	}
+
+	private async removeWebSessions(
+		terminal: WebTerminal,
+		files: string[],
+		live: WebTerminal[],
+		archive: boolean,
+	): Promise<boolean> {
+		const workspace = terminal.workspace;
+		const requireIdle = () => {
+			if (live.some((item) => !item.session?.canRemove()))
+				throw new Error("请先结束所选会话中正在进行的任务，再归档或删除");
+		};
+		requireIdle();
+		for (const file of files) {
+			if (!(await fs.promises.lstat(file)).isFile()) throw new Error("请选择有效的会话记录");
+		}
+		const before = workspace.active;
+		if (live.includes(before)) {
+			const draft = workspace.findDraft(before.cwd!);
+			if (draft) workspace.focus(draft);
+		}
+		const active = workspace.active;
+		// A draft needs a surviving runtime after the session that provides its project services is removed.
+		if (
+			live.includes(active) ||
+			(!active.session && live.some((item) => item.session === workspace.source(active)))
+		) {
+			try {
+				if ((await this.openWebSession(active, { cwd: active.cwd! })).cancelled) return false;
+			} finally {
+				if (before !== active && workspace.active === active && !active.session) workspace.focus(before);
+			}
+		}
+		requireIdle();
+		if (live.includes(workspace.active)) return false;
+		for (const file of files) {
+			const owner = workspace.findFile(file);
+			try {
+				if (archive) await fs.promises.writeFile(`${file}.archived`, "", { mode: 0o600, flag: "a" });
+				else await deleteSessionPermanently(file, workspace.pendingText(live));
+			} finally {
+				// An attachment cleanup failure can occur after its session file was already deleted.
+				if (owner && (archive ? fs.existsSync(`${file}.archived`) : !fs.existsSync(file)))
+					await workspace.remove(owner);
+			}
+		}
+		for (const item of live) {
+			if (item.session && !item.session.manager().isPersisted()) await workspace.remove(item);
+		}
+		return true;
+	}
+
+	private webState(terminal: WebTerminal) {
+		const manager = this.sessionManager;
+		const attachments = Array.from(terminal.attachments, ([id, item]) => ({
+			id,
+			name: item.name,
+			image: Boolean(item.mimeType),
+		}));
+		const draft = terminal.session ? undefined : terminal.draft;
+		if (draft) {
+			return {
+				isDraft: true,
+				id: draft.id,
+				cwd: draft.cwd,
+				projectName: terminal.workspace.settings!.getProjectName(draft.cwd),
+				leaf: null,
+				hideThinking: true,
+				showImages: false,
+				ready: true,
+				draft: draft.text(),
+				attachments,
+				working: false,
+				busy: false,
+				canQueue: false,
+				queued: [],
+				runningTools: [],
+				fields: this.footer.getStatusFields().filter(([name]) => ["模型", "思考强度", "提供方"].includes(name)),
+				needsLogin: this.session.modelRuntime.getAvailableSnapshot().length === 0,
+				subscriptionProvider: this.webSubscriptionProvider(),
+			};
+		}
 		const dialog = this.currentWebDialog();
 		const { component, list } = dialog ?? {};
 		const choices = list?.getChoices();
 		const { steering, followUp } = this.getAllQueuedMessages();
 		const kind = dialogKind(component);
 		return {
-			id: manager.getSessionId(),
+			id: terminal.workspace.id(terminal),
 			leaf: manager.getLeafId(),
+			ready: this.webInputReady,
 			hideThinking: this.hideThinkingBlock,
 			showImages: this.settingsManager.getShowImages(),
 			cwd: manager.getCwd(),
-			name: manager.getSessionName(),
+			projectName: (terminal.workspace.settings ?? this.settingsManager).getProjectName(manager.getCwd()),
+			name: this.sessionSidebar?.getCurrentTitle() ?? manager.getSessionName(),
 			file: manager.getSessionFile(),
 			saved: manager.isSavedProjectSession(),
-			sessions: this.sessionSidebar?.getSavedSessions() ?? [],
-			attachments: Array.from(this.webAttachments, ([id, item]) => ({
-				id,
-				name: item.name,
-				image: Boolean(item.mimeType),
-			})),
+			attachments,
 			draft: this.editor.getExpandedText?.() ?? this.editor.getText(),
 			busy: this.session.isStreaming || this.session.isBashRunning || this.session.isCompacting,
-			queued: [...steering, ...followUp],
+			working: this.session.isStreaming,
+			canQueue: this.session.isStreaming || this.session.isCompacting,
+			queued: [
+				...steering.map((text) => ({ mode: "引导", text })),
+				...followUp.map((text) => ({ mode: "排队", text })),
+			],
 			streaming: this.streamingMessage && webMessage(this.streamingMessage, this.hideThinkingBlock),
-			toolProgress: [...this.pendingTools.values()].map((component) => component.getProgressText()).filter(Boolean),
+			runningTools: [...this.pendingTools.values()].map((component) => component.getRunningTool()).filter(Boolean),
 			fields: this.footer.getStatusFields().map(([name, value]) => [name, TuiLayouts.stripTerminalSequences(value)]),
+			subscriptionProvider: this.webSubscriptionProvider(),
 			needsLogin: this.session.modelRuntime.getAvailableSnapshot().length === 0,
 			notice: this.webNotice,
 			dialog: dialog &&
 				component && {
 					id: dialog.id,
 					kind,
+					canDefer: terminal.status.state === "blocked",
 					choices,
 					text:
 						component instanceof ExtensionSelectorComponent
@@ -3534,19 +3856,142 @@ export class InteractiveMode {
 						component instanceof SettingsSelectorComponent
 							? component.getSettingsList().activeSubmenuLabel
 							: undefined,
+					settingsRoot: component instanceof SettingsSelectorComponent && list === component.getSettingsList(),
 				},
 		};
 	}
 
-	private async webAction(action: WebAction, dialogId?: number): Promise<unknown> {
+	private async webAction(
+		action: WebAction,
+		dialogId?: number,
+		signal?: AbortSignal,
+		terminal = this.webTerminal,
+	): Promise<unknown> {
+		if (!terminal) return false;
+		const workspace = terminal.workspace;
+		if (action.type === "subscriptionUsage") {
+			const provider = this.webSubscriptionProvider();
+			return provider ? this.session.modelRuntime.openAIUsage.read(provider) : false;
+		}
 		if (action.type === "attachmentPreview") {
-			const item = this.webAttachments.get(action.value);
+			const item = terminal.attachments.get(action.value);
 			if (!item?.mimeType) return false;
 			return { mimeType: item.mimeType, data: item.bytes.toString("base64") };
 		}
-		const dialog = this.currentWebDialog();
+		const draft = terminal.session ? undefined : terminal.draft;
+		const dialog = draft ? undefined : this.currentWebDialog();
 		if (dialogId !== dialog?.id) return false;
-		if (dialog) {
+		const useDraftSession = async () => {
+			if (!draft || (await this.openWebSession(terminal, { cwd: draft.cwd })).cancelled) return false;
+			if (action.type === "keys") return terminal.receive(action.value);
+			return terminal.session?.action(action, dialogId, signal);
+		};
+		switch (action.type) {
+			case "project": {
+				const cwd = resolvePath(action.value, terminal.cwd!);
+				if (!(await fs.promises.stat(cwd)).isDirectory()) throw new Error("请选择工作目录");
+				if (workspace.active !== terminal) return false;
+				const live = workspace.findProject(cwd);
+				if (live) {
+					if (workspace.isManaging(live.session?.manager().getSessionFile(), cwd)) return false;
+					workspace.focus(live);
+				} else {
+					// A new project's trust dialog must belong to the foreground editor.
+					if (draft) return useDraftSession();
+					if ((await this.openWebSession(terminal, { cwd })).cancelled) return false;
+				}
+				if (action.addProject) workspace.rememberProject(cwd);
+				return;
+			}
+			case "resume":
+				if (draft && !workspace.findFile(action.value)) return useDraftSession();
+				if (
+					!workspace.findFile(action.value) &&
+					!workspace.projectForFile(action.value) &&
+					!(await this.listAllSessions()).some((item) => item.path === action.value)
+				)
+					return false;
+				if ((await this.handleResumeSession(action.value, undefined, terminal)).cancelled) return false;
+				if (action.addProject && workspace.active.cwd) workspace.rememberProject(workspace.active.cwd);
+				return;
+			case "command":
+				if (action.value !== "/new") break;
+				await this.openWebDraft(terminal);
+				return;
+			case "browse":
+				return browseDirectory(workspace.defaultDirectory, action.value);
+			case "defaultDirectory": {
+				const cwd = resolvePath(action.value, workspace.defaultDirectory);
+				if (!(await fs.promises.stat(cwd)).isDirectory()) throw new Error("请选择工作目录");
+				workspace.defaultDirectory = cwd;
+				workspace.settings?.setWebDefaultProjectDirectory(cwd);
+				workspace.changed?.();
+				return;
+			}
+			case "projects": {
+				const sessions = await listProjectSessions(this.sessionManager.getCwd(), await this.listAllSessions());
+				const settings = workspace.settings ?? this.settingsManager;
+				return sessions.map((item) => ({ ...item, projectName: settings.getProjectName(item.cwd) }));
+			}
+			case "renameProject": {
+				const cwd = action.cwd ?? this.sessionManager.getCwd();
+				if (!workspace.settings || !workspace.hasProject(cwd)) return false;
+				workspace.settings.setProjectName(cwd, action.value);
+				await workspace.settings.flush();
+				workspace.changed?.();
+				return;
+			}
+			case "archiveProject":
+			case "deleteProject": {
+				const cwd = action.value;
+				if (
+					dialog ||
+					!path.isAbsolute(cwd) ||
+					!workspace.hasProject(cwd) ||
+					workspace.managingProject ||
+					workspace.managingFile !== undefined ||
+					workspace.opening
+				)
+					return false;
+				workspace.managingProject = cwd;
+				try {
+					const live = workspace.projectSessions(cwd);
+					const archive = action.type === "archiveProject";
+					if (archive && live.some((item) => !item.session!.manager().isPersisted()))
+						throw new Error("项目中含有未保存的会话，无法归档");
+					const files = await workspace.projectFiles(cwd, live, !archive);
+					if (!(await this.removeWebSessions(terminal, files, live, archive))) return false;
+					if (!archive) await workspace.forgetProject(cwd);
+					return;
+				} finally {
+					workspace.managingProject = undefined;
+					workspace.refresh(cwd);
+					this.sessionSidebar?.refresh();
+					this.ui.requestRender();
+				}
+			}
+		}
+		if (draft) {
+			if (action.type === "draft") {
+				draft.setText(action.value);
+				return;
+			}
+			if (action.type === "submit" || action.type === "followUp" || action.type === "steer") {
+				if (!action.attachments?.length && (!action.value.trim() || action.value.trim() === "/new")) return;
+				draft.setText(action.value);
+			}
+			// Editing a draft and consulting project data need no agent. Submission and interactive
+			// commands use a dedicated runtime, with the same editor identity and staged attachments.
+			if (action.type === "complete" && !pathsEqual(this.sessionManager.getCwd(), draft.cwd))
+				return useDraftSession();
+			if (!["complete", "changes", "diff", "attach", "attachImagePath", "removeAttachment"].includes(action.type))
+				return useDraftSession();
+		}
+		const archiveSettings =
+			dialog?.component instanceof SettingsSelectorComponent &&
+			dialog.component.getSettingsList() === dialog.list &&
+			["archives", "restore", "deleteSession", "renameSession"].includes(action.type);
+		if (dialog && !archiveSettings) {
 			if (action.type === "keys") (this.ui.terminal as WebTerminal).receive(action.value);
 			else if (action.type === "toggle" && dialog.list instanceof TuiLayouts.SettingsList) {
 				if (!dialog.list.setChecked(action.value, action.checked)) return false;
@@ -3555,15 +4000,18 @@ export class InteractiveMode {
 			this.ui.requestRender();
 			return;
 		}
-		if (this.webSwitching) return false;
+		if (!draft && this.webSwitching) return false;
 		const manager = this.sessionManager;
-		if ((action.type === "submit" || action.type === "followUp") && action.attachments?.length) {
+		if (
+			(action.type === "submit" || action.type === "followUp" || action.type === "steer") &&
+			action.attachments?.length
+		) {
 			this.webSwitching = true;
 			try {
 				await this.submitWebAttachments(
 					action.value,
 					action.attachments,
-					action.type === "followUp" ? "followUp" : "steer",
+					action.type === "steer" ? "steer" : "followUp",
 				);
 			} finally {
 				this.webSwitching = false;
@@ -3572,20 +4020,23 @@ export class InteractiveMode {
 			return;
 		}
 		switch (action.type) {
+			case "connectUsage":
+				if (this.webSubscriptionProvider() !== "openai") return false;
+				await this.showLoginDialog("openai-codex", "ChatGPT 用量查询", { usageOnly: true });
+				break;
 			case "draft":
 				this.editor.setText(action.value);
 				break;
+			case "steer":
 			case "followUp":
-				this.editor.setText(action.value);
-				await this.handleFollowUp();
-				break;
 			case "command":
 			case "submit": {
 				if (action.type === "command" && !action.value.startsWith("/")) return false;
 				const previous = action.type === "command" ? this.editor.getText() : "";
 				this.editor.setText("");
 				const before = this.chatContainer.children.length;
-				await this.editor.onSubmit?.(action.value);
+				const mode = action.type === "submit" || action.type === "followUp" ? "followUp" : "steer";
+				await this.editor.onSubmit?.(action.value, mode);
 				if (manager === this.sessionManager) {
 					if (previous && !this.editor.getText()) this.editor.setText(previous);
 					if (action.value.startsWith("/") && this.chatContainer.children.length > before) {
@@ -3609,82 +4060,68 @@ export class InteractiveMode {
 				const provider = this.autocompleteProvider;
 				if (!provider) return [];
 				const lines = action.value.split("\n");
-				const row = lines.length - 1;
-				const col = lines[row]!.length;
+				const before = action.value.slice(0, action.cursor).split("\n");
+				const row = before.length - 1;
+				const col = before[row]!.length;
+				const timeout = AbortSignal.timeout(5000);
 				const result = await provider.getSuggestions(lines, row, col, {
-					signal: AbortSignal.timeout(5000),
+					signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
 					force: !lines[row]!.trimStart().startsWith("/"),
 				});
 				return (
-					result?.items.slice(0, 120).map((item) => ({
-						label: item.label,
-						description: item.description,
-						text: provider.applyCompletion(lines, row, col, item, result.prefix).lines.join("\n"),
-					})) ?? []
+					result?.items.slice(0, 120).map((item) => {
+						const applied = provider.applyCompletion(lines, row, col, item, result.prefix);
+						const cursor = applied.lines
+							.slice(0, applied.cursorLine)
+							.reduce((n, line) => n + line.length + 1, applied.cursorCol);
+						return { label: item.label, description: item.description, text: applied.lines.join("\n"), cursor };
+					}) ?? []
 				);
 			}
-			case "browse":
-				return browseDirectory(manager.getCwd(), action.value);
 			case "changes":
-				return workspaceChanges(manager.getCwd());
+				return workspaceChanges(terminal.cwd!);
 			case "diff":
-				return workspaceChanges(manager.getCwd(), action.value);
+				return workspaceChanges(terminal.cwd!, action.value);
 			case "archives":
 				return (
 					await SessionManager.list(manager.getCwd(), manager.getSessionDir(), undefined, undefined, true)
-				).map((item) => ({ value: item.path, label: item.name || item.firstMessage || "新会话" }));
+				).map((item) => ({ value: item.path, label: sessionDisplayTitle(item.name, item.firstMessage) }));
+			case "renameSession":
 			case "archive":
 			case "restore":
 			case "deleteSession": {
+				const file = action.value;
+				if (workspace.managingProject || workspace.managingFile !== undefined || workspace.opening) return false;
+				const listed = workspace.projectForFile(file);
+				const live = file ? workspace.findFile(file) : terminal;
+				const cwd = live?.session?.manager().getCwd() ?? listed?.cwd ?? manager.getCwd();
+				workspace.managingFile = file;
 				this.webSwitching = true;
 				try {
-					const file = action.value;
-					const current = file === manager.getSessionFile();
-					if (!manager.isSavedProjectSession(file) || !(await fs.promises.lstat(file)).isFile()) return false;
-					if (manager !== this.sessionManager || this.currentWebDialog()) return false;
-					const marker = `${file}.archived`;
-					if (action.type === "restore") {
-						await fs.promises.rm(marker, { force: true });
-					} else {
-						if (current) {
-							if (this.session.isStreaming || this.session.isCompacting || this.session.isBashRunning)
-								throw new Error("请先停止当前任务，再操作这个会话");
-							await this.handleClearCommand();
-							if (this.sessionManager.getSessionFile() === file) return false;
-						}
-						if (action.type === "archive") {
-							await fs.promises.writeFile(marker, "", { mode: 0o600, flag: "a" });
-						} else {
-							const { steering, followUp } = this.getAllQueuedMessages();
-							await deleteSessionPermanently(file, [this.editor.getText(), ...steering, ...followUp].join("\n"));
-						}
+					if (live?.session && action.type === "renameSession" && !dialog) {
+						live.session.rename(action.name);
+						break;
 					}
+					if ((!listed && !manager.isSavedProjectSession(file)) || !(await fs.promises.lstat(file)).isFile())
+						return false;
+					const marker = `${file}.archived`;
+					if (archiveSettings && (live || !manager.isSavedProjectSession(file) || !fs.existsSync(marker)))
+						return false;
+					if (manager !== this.sessionManager || this.currentWebDialog()?.id !== dialogId) return false;
+					if (action.type === "renameSession") {
+						SessionManager.open(file).appendSessionInfo(action.name);
+					} else if (action.type === "restore") {
+						await fs.promises.rm(marker, { force: true });
+					} else if (
+						!(await this.removeWebSessions(terminal, [file], live ? [live] : [], action.type === "archive"))
+					)
+						return false;
 				} finally {
+					workspace.managingFile = undefined;
+					workspace.refresh(cwd);
 					this.webSwitching = false;
 					this.sessionSidebar?.refresh();
 					this.ui.requestRender();
-				}
-				break;
-			}
-			case "projects":
-				return listProjectSessions(manager.getCwd(), await this.listAllSessions());
-			case "project":
-			case "resume": {
-				this.webSwitching = true;
-				try {
-					if (action.type === "resume") {
-						const known =
-							this.sessionSidebar?.getSavedSessions().some((item) => item.value === action.value) ||
-							(await this.listAllSessions()).some((item) => item.path === action.value);
-						if (!known) return false;
-						await this.handleResumeSession(action.value);
-					} else {
-						const cwd = path.resolve(manager.getCwd(), action.value);
-						if (!(await fs.promises.stat(cwd)).isDirectory()) throw new Error("请选择工作目录");
-						await this.handleClearCommand(cwd);
-					}
-				} finally {
-					this.webSwitching = false;
 				}
 				break;
 			}
@@ -3694,15 +4131,16 @@ export class InteractiveMode {
 					action.type === "attach"
 						? webAttachment(action.name, Buffer.from(action.data, "base64"))
 						: await readPastedImage(action.value);
-				if (manager !== this.sessionManager || this.currentWebDialog()) return false;
-				this.webAttachmentSession = manager.getSessionId();
+				if (!draft && (manager !== this.sessionManager || this.currentWebDialog())) return false;
 				const id = crypto.randomUUID();
-				this.webAttachments.set(id, attachment);
+				terminal.attachments.set(id, attachment);
+				workspace.changed?.();
 				this.ui.requestRender();
 				return { id, name: attachment.name, image: Boolean(attachment.mimeType) };
 			}
 			case "removeAttachment":
-				this.webAttachments.delete(action.value);
+				terminal.attachments.delete(action.value);
+				workspace.changed?.();
 				break;
 			default:
 				return false;
@@ -3714,7 +4152,7 @@ export class InteractiveMode {
 		const session = this.session;
 		const manager = this.sessionManager;
 		const items = ids.map((id) => {
-			const item = this.webAttachments.get(id);
+			const item = this.webTerminal?.attachments.get(id);
 			if (!item) throw new Error("附件已更改，请重试");
 			return item;
 		});
@@ -3755,7 +4193,7 @@ export class InteractiveMode {
 			throw error;
 		}
 		if (manager === this.sessionManager) {
-			for (const id of ids) this.webAttachments.delete(id);
+			for (const id of ids) this.webTerminal?.attachments.delete(id);
 			this.editor.setText("");
 			// A queued message can be discarded before it reaches history. Keep ownership discoverable.
 			if (files.length) manager.appendCustomEntry("sr-web-attachments", files);
@@ -3768,6 +4206,7 @@ export class InteractiveMode {
 			this.webNotice = {
 				text: TuiLayouts.stripTerminalSequences(text),
 				sequence: (this.webNotice?.sequence ?? 0) + 1,
+				createdAt: Date.now(),
 			};
 	}
 
@@ -3777,7 +4216,7 @@ export class InteractiveMode {
 	}
 
 	private setupEditorSubmitHandler(): void {
-		this.defaultEditor.onSubmit = async (text: string) => {
+		this.defaultEditor.onSubmit = async (text: string, streamingBehavior: "steer" | "followUp" = "steer") => {
 			text = text.trim();
 			if (!text) return;
 
@@ -3968,17 +4407,17 @@ export class InteractiveMode {
 					this.editor.setText("");
 					await this.session.prompt(text);
 				} else {
-					this.queueCompactionMessage(text, "steer");
+					this.queueCompactionMessage(text, streamingBehavior);
 				}
 				return;
 			}
 
-			// If streaming, use prompt() with steer behavior
+			// Deliver busy input using the mode selected by the frontend.
 			// This handles extension commands (execute immediately), prompt template expansion, and queueing
 			if (this.session.isStreaming) {
 				this.editor.addToHistory?.(text);
 				this.editor.setText("");
-				await this.session.prompt(text, { streamingBehavior: "steer" });
+				await this.session.prompt(text, { streamingBehavior });
 				this.updatePendingMessagesDisplay();
 				this.ui.requestRender();
 				return;
@@ -4091,6 +4530,7 @@ export class InteractiveMode {
 
 			case "session_info_changed":
 				this.sessionSidebar?.updateCurrent();
+				this.webTerminal?.workspace.changed?.();
 				this.updateTerminalTitle();
 				this.footer.invalidate();
 				this.ui.requestRender();
@@ -4164,6 +4604,12 @@ export class InteractiveMode {
 			case "message_end":
 				if (event.message.role === "user" || event.message.role === "assistant") {
 					this.sessionSidebar?.updateCurrent(event.message);
+					const workspace = this.webTerminal?.workspace;
+					if (event.message.role === "user" && workspace) {
+						const cwd = this.sessionManager.getCwd();
+						if (workspace.hasProject(cwd)) workspace.changed?.();
+						else workspace.rememberProject(cwd);
+					}
 				}
 				if (event.message.role === "user") break;
 				if (this.streamingComponent && event.message.role === "assistant") {
@@ -4960,6 +5406,8 @@ export class InteractiveMode {
 	private async shutdown(options?: { fromSignal?: boolean }): Promise<void> {
 		if (this.isShuttingDown) return;
 		this.isShuttingDown = true;
+		const terminal = this.webTerminal;
+		if (terminal) await terminal.workspace.disposeOthers(terminal);
 		// Keep signal handlers registered until terminal cleanup has completed.
 		// `signal-exit` checks the listener list during the same SIGTERM/SIGHUP
 		// dispatch and re-sends the signal if only its own listeners remain.
@@ -6429,6 +6877,11 @@ export class InteractiveMode {
 	}
 
 	private showSessionSelector(): void {
+		const workspace = this.webTerminal?.workspace;
+		const refreshProject = (file: string) => {
+			const project = workspace?.projectForFile(file);
+			if (project) workspace?.refresh(project.cwd);
+		};
 		this.showSelector((done) => {
 			const selector = new SessionSelectorComponent(
 				(onProgress, signal) =>
@@ -6452,13 +6905,20 @@ export class InteractiveMode {
 				},
 				() => this.ui.requestRender(),
 				{
+					isOpenSession: (file) => !!workspace?.findFile(file),
+					onDeleted: refreshProject,
 					renameSession: async (sessionFilePath: string, nextName: string | undefined) => {
 						const next = (nextName ?? "").trim();
 						if (!next) return;
+						const live = workspace?.findFile(sessionFilePath)?.session;
 						const current = this.sessionManager.getSessionFile();
-						if (current && getSessionPathKey(current) === getSessionPathKey(sessionFilePath))
+						if (live) live.rename(next);
+						else if (current && getSessionPathKey(current) === getSessionPathKey(sessionFilePath))
 							this.session.setSessionName(next);
-						else SessionManager.open(sessionFilePath).appendSessionInfo(next);
+						else {
+							SessionManager.open(sessionFilePath).appendSessionInfo(next);
+							refreshProject(sessionFilePath);
+						}
 					},
 					showRenameHint: true,
 					keybindings: this.keybindings,
@@ -6473,13 +6933,19 @@ export class InteractiveMode {
 	private async handleResumeSession(
 		sessionPath: string,
 		options?: Parameters<ExtensionCommandContext["switchSession"]>[1],
+		terminal = this.webTerminal,
 	): Promise<{ cancelled: boolean }> {
-		this.clearStatusIndicator();
+		if (!terminal) this.clearStatusIndicator();
+		const resume = (file: string, cwdOverride?: string) =>
+			terminal
+				? this.openWebSession(terminal, { file, cwdOverride }, options?.withSession)
+				: this.runtimeHost.switchSession(file, {
+						cwdOverride,
+						withSession: options?.withSession,
+						projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
+					});
 		try {
-			const result = await this.runtimeHost.switchSession(sessionPath, {
-				withSession: options?.withSession,
-				projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
-			});
+			const result = await resume(sessionPath);
 			if (result.cancelled) {
 				return result;
 			}
@@ -6489,11 +6955,7 @@ export class InteractiveMode {
 			if (error instanceof MissingSessionCwdError) {
 				switch (await this.promptForMissingSessionCwd(error)) {
 					case "continue": {
-						const result = await this.runtimeHost.switchSession(sessionPath, {
-							cwdOverride: error.issue.fallbackCwd,
-							withSession: options?.withSession,
-							projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
-						});
+						const result = await resume(sessionPath, error.issue.fallbackCwd);
 						if (!result.cancelled) this.showStatus(uiText`Resumed session in ${error.issue.fallbackCwd}`);
 						return result;
 					}
@@ -6504,7 +6966,9 @@ export class InteractiveMode {
 						return { cancelled: true };
 				}
 			}
-			return this.handleFatalRuntimeError(uiText("Failed to resume session"), error);
+			if (!terminal) return this.handleFatalRuntimeError(uiText("Failed to resume session"), error);
+			this.showError(error instanceof Error ? error.message : String(error));
+			return { cancelled: true };
 		}
 	}
 
@@ -6516,10 +6980,12 @@ export class InteractiveMode {
 	): Promise<{ cancelled: boolean }> {
 		const fork = SessionManager.forkFrom(sourcePath, cwd, this.sessionManager.getSessionDir());
 		const forkPath = fork.getSessionFile()!;
-		const result = await this.runtimeHost.switchSession(forkPath, {
-			withSession: options?.withSession,
-			projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
-		});
+		const result = this.webTerminal
+			? await this.openWebSession(this.webTerminal, { file: forkPath }, options?.withSession)
+			: await this.runtimeHost.switchSession(forkPath, {
+					withSession: options?.withSession,
+					projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
+				});
 		if (result.cancelled) {
 			// An extension vetoed the switch; drop the fork so cancelling leaves no copy behind.
 			fs.rmSync(forkPath, { force: true });
@@ -6607,7 +7073,7 @@ export class InteractiveMode {
 	/** `onBack` reopens the selector the login was started from when the user cancels it. */
 	private async startProviderLogin(providerOption: AuthSelectorProvider, onBack?: () => void): Promise<void> {
 		if (providerOption.authType === "oauth") {
-			await this.showLoginDialog(providerOption.id, providerOption.name, onBack);
+			await this.showLoginDialog(providerOption.id, providerOption.name, { onBack });
 		} else if (providerOption.method?.login) {
 			await this.showApiKeyLoginDialog(providerOption.id, providerOption.name, onBack);
 		} else {
@@ -7061,26 +7527,32 @@ export class InteractiveMode {
 		dialog: LoginDialogComponent,
 		providerId: string,
 		providerName: string,
-		method: "api_key" | "oauth",
+		method: "api_key" | "oauth" | "subscription_usage",
 	): Promise<void> {
 		this.programStatus.setBlocked("login", { kind: "auth", message: uiText`Log in to ${providerName}` });
 		try {
-			await this.session.modelRuntime.login(
-				providerId,
-				method,
-				{
-					signal: dialog.signal,
-					prompt: (prompt) => this.showAuthPrompt(dialog, prompt, providerId),
-					notify: (event) => this.notifyAuthDialog(dialog, event),
-				},
-				{ getDeviceId: () => this.settingsManager.getOrCreateDeviceId() },
-			);
+			const interaction: ProviderAuthInteraction = {
+				signal: dialog.signal,
+				prompt: (prompt) => this.showAuthPrompt(dialog, prompt, providerId),
+				notify: (event) => this.notifyAuthDialog(dialog, event),
+			};
+			if (method === "subscription_usage") {
+				await this.session.modelRuntime.openAIUsage.connect(interaction);
+				return;
+			}
+			await this.session.modelRuntime.login(providerId, method, interaction, {
+				getDeviceId: () => this.settingsManager.getOrCreateDeviceId(),
+			});
 		} finally {
 			this.programStatus.setBlocked("login", undefined);
 		}
 	}
 
-	private async showLoginDialog(providerId: string, providerName: string, onBack?: () => void): Promise<void> {
+	private async showLoginDialog(
+		providerId: string,
+		providerName: string,
+		{ onBack, usageOnly }: { onBack?: () => void; usageOnly?: boolean } = {},
+	): Promise<void> {
 		const previousModel = this.session.model;
 		const dialog = new LoginDialogComponent(this.ui, providerId, (_success, _message) => {}, providerName);
 		this.editorContainer.clear();
@@ -7096,8 +7568,12 @@ export class InteractiveMode {
 		};
 
 		try {
-			await this.loginProvider(dialog, providerId, providerName, "oauth");
+			await this.loginProvider(dialog, providerId, providerName, usageOnly ? "subscription_usage" : "oauth");
 			restoreEditor();
+			if (usageOnly) {
+				this.showStatus("已连接 ChatGPT 用量查询");
+				return;
+			}
 			await this.completeProviderAuthentication(providerId, providerName, "oauth", previousModel);
 			if (providerId === RADIUS_PROVIDER_ID) this.offerRadiusMcpServer(providerId, providerName);
 		} catch (error: unknown) {
@@ -7608,12 +8084,18 @@ ${
 		this.ui.requestRender();
 	}
 
-	private async handleClearCommand(cwd?: string): Promise<void> {
+	private async handleClearCommand(): Promise<void> {
+		if (this.webTerminal) {
+			try {
+				await this.openWebDraft(this.webTerminal);
+			} catch (error) {
+				this.showError(error instanceof Error ? error.message : String(error));
+			}
+			return;
+		}
 		this.clearStatusIndicator();
 		try {
-			const result = await this.runtimeHost.newSession(
-				cwd ? { cwd, projectTrustContextFactory: (target) => this.createProjectTrustContext(target) } : undefined,
-			);
+			const result = await this.runtimeHost.newSession();
 			if (result.cancelled) {
 				return;
 			}
@@ -7720,12 +8202,14 @@ ${
 
 			// Record the result in session
 			this.session.recordBashResult(command, result, { excludeFromContext });
+			this.programStatus.finishBash(result.exitCode, result.cancelled);
 			this.bashComponent = undefined;
 			this.ui.requestRender();
 			return;
 		}
 
 		// Normal execution path (possibly with custom operations)
+		this.programStatus.startBash();
 		const isDeferred = this.session.isStreaming;
 		this.bashComponent = new BashExecutionComponent(command, this.ui, excludeFromContext, this.outputPad);
 		this.bashComponent.setExpanded(this.toolOutputExpanded);
@@ -7751,6 +8235,7 @@ ${
 				},
 				{ excludeFromContext, operations: eventResult?.operations },
 			);
+			this.programStatus.finishBash(result.exitCode, result.cancelled);
 
 			if (this.bashComponent) {
 				this.bashComponent.setComplete(
@@ -7762,6 +8247,7 @@ ${
 				);
 			}
 		} catch (error) {
+			this.programStatus.finishBash(undefined, false);
 			if (this.bashComponent) {
 				this.bashComponent.setComplete(undefined, false);
 			}

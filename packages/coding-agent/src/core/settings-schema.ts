@@ -240,6 +240,19 @@ export const SettingsSchema = Type.Object(
 	{
 		$schema: Type.Optional(Type.String({ description: "JSON Schema reference." })),
 		lastChangelogVersion: Type.Optional(Type.String()),
+		webProjects: Type.Optional(
+			Type.Record(Type.String(), Type.Number(), {
+				description: "Web sidebar project directories and their last selection times.",
+			}),
+		),
+		webDefaultProjectDirectory: Type.Optional(
+			Type.String({ description: "Starting directory for adding a project in the web sidebar." }),
+		),
+		projectNames: Type.Optional(
+			Type.Record(Type.String(), Type.String(), {
+				description: "Personal project display names by working directory.",
+			}),
+		),
 		extensionChangelogVersions: Type.Optional(
 			Type.Record(Type.String(), Type.String(), {
 				description: "Last seen changelog version per extension package.",

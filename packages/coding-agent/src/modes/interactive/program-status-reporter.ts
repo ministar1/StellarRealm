@@ -24,6 +24,7 @@ export class ProgramStatusReporter {
 	private readonly getSessionName: () => string | undefined;
 	private runActive = false;
 	private compacting = false;
+	private bashRunning = false;
 	/** Outcome of the current run, reported once it settles. */
 	private runResult: ProgramStatus = { state: "done" };
 	/** Status while no run is active. */
@@ -88,10 +89,24 @@ export class ProgramStatusReporter {
 		this.report();
 	}
 
+	startBash(): void {
+		this.bashRunning = true;
+		this.report();
+	}
+
+	finishBash(exitCode: number | undefined, cancelled: boolean): void {
+		this.bashRunning = false;
+		if (!this.runActive) {
+			this.restingStatus = { state: cancelled ? "idle" : exitCode === 0 ? "done" : "error" };
+		}
+		this.report();
+	}
+
 	/** Forget the previous session's run, for example after switching sessions. */
 	reset(): void {
 		this.runActive = false;
 		this.compacting = false;
+		this.bashRunning = false;
 		this.runResult = { state: "done" };
 		this.restingStatus = { state: "idle" };
 		this.report();
@@ -109,7 +124,7 @@ export class ProgramStatusReporter {
 		const blocked = [...this.blocked.values()].at(-1);
 		if (blocked) return { state: "blocked", ...blocked };
 		if (this.compacting) return { state: "working", message: "Compacting context" };
-		const status = this.runActive ? { state: "working" as const } : this.restingStatus;
+		const status = this.runActive || this.bashRunning ? { state: "working" as const } : this.restingStatus;
 		if (status.state === "working" || status.state === "done") return { ...status, message: this.getSessionName() };
 		return status;
 	}

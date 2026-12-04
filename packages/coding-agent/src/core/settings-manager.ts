@@ -3,10 +3,10 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { ScrollViewScrollbar, TerminalCapabilities, WheelScrollLines } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import { basename, dirname, join } from "path";
 import lockfile from "proper-lockfile";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
-import { normalizePath, resolvePath } from "../utils/paths.ts";
+import { getPathComparisonKey, normalizePath, resolvePath } from "../utils/paths.ts";
 import { stripBom } from "../utils/text.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
@@ -719,6 +719,49 @@ export class SettingsManager {
 	getSessionDir(): string | undefined {
 		const sessionDir = this.settings.sessionDir;
 		return sessionDir ? normalizePath(sessionDir) : sessionDir;
+	}
+
+	getProjectName(cwd: string): string {
+		const alias = this.globalSettings.projectNames?.[getPathComparisonKey(cwd)];
+		return (typeof alias === "string" && alias.trim()) || basename(cwd) || cwd;
+	}
+
+	rememberWebProject(cwd: string): void {
+		this.globalSettings.webProjects = { ...this.globalSettings.webProjects, [cwd]: Date.now() };
+		this.markModified("webProjects", cwd);
+		this.save();
+	}
+
+	forgetWebProject(cwd: string): void {
+		const key = getPathComparisonKey(cwd);
+		const projects = this.globalSettings.webProjects ?? {};
+		for (const path of Object.keys(projects)) {
+			if (getPathComparisonKey(path) === key) {
+				delete projects[path];
+				this.markModified("webProjects", path);
+			}
+		}
+		if (this.globalSettings.projectNames?.[key] !== undefined) {
+			delete this.globalSettings.projectNames[key];
+			this.markModified("projectNames", key);
+		}
+		this.save();
+	}
+
+	setWebDefaultProjectDirectory(cwd: string): void {
+		this.globalSettings.webDefaultProjectDirectory = cwd;
+		this.markModified("webDefaultProjectDirectory");
+		this.save();
+	}
+
+	setProjectName(cwd: string, name: string): void {
+		const key = getPathComparisonKey(cwd);
+		const names = { ...this.globalSettings.projectNames };
+		if (name.trim()) names[key] = name.trim();
+		else delete names[key];
+		this.globalSettings.projectNames = names;
+		this.markModified("projectNames", key);
+		this.save();
 	}
 
 	getDefaultProvider(): string | undefined {

@@ -219,7 +219,9 @@ async function refreshAccessToken(credential: OAuthCredential, signal: AbortSign
 		}),
 		signal,
 	);
-	return credentialFromTokenResponse(token, clientId);
+	const refreshed = credentialFromTokenResponse(token, clientId);
+	if (credential.usageCredential) refreshed.usageCredential = credential.usageCredential;
+	return refreshed;
 }
 
 /** OpenAI identifies each installation ("agent host") by a stable URI such as `urn:uuid:<uuid>`. */

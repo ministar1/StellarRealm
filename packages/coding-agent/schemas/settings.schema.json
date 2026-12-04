@@ -11,6 +11,28 @@
     "lastChangelogVersion": {
       "type": "string"
     },
+    "webProjects": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {
+          "type": "number"
+        }
+      },
+      "description": "Web sidebar project directories and their last selection times."
+    },
+    "webDefaultProjectDirectory": {
+      "type": "string",
+      "description": "Starting directory for adding a project in the web sidebar."
+    },
+    "projectNames": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {
+          "type": "string"
+        }
+      },
+      "description": "Personal project display names by working directory."
+    },
     "extensionChangelogVersions": {
       "type": "object",
       "patternProperties": {

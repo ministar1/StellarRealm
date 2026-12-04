@@ -1,4 +1,6 @@
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import type { WebTerminal } from "../../../packages/coding-agent/src/modes/web/web-terminal.ts";
 import { openBrowser } from "../../../packages/coding-agent/src/utils/open-browser.ts";
 
 async function launch(): Promise<void> {
@@ -21,19 +23,34 @@ async function launch(): Promise<void> {
 		args.splice(projectArg, 2);
 	}
 	process.chdir(project);
-	const { setupCli } = await import("../../../packages/coding-agent/src/cli/setup.ts");
-	setupCli();
-	const { main } = await import("../../../packages/coding-agent/src/main.ts");
+	const desktop = !serve && !args.some((arg) => ["--help", "-h", "--version", "-v", "--list-models", "--export"].includes(arg));
+	let terminal: WebTerminal | undefined;
 	try {
-		await main(["--web", ...args], { web: { port, openBrowser: !serve } });
-	} catch (error) {
-		if (!reopen || !(error instanceof Error) || !("code" in error) || error.code !== "EADDRINUSE") throw error;
-		const origin = `http://127.0.0.1:${port}`;
-		const response = await fetch(`${origin}/health`, { redirect: "manual", signal: AbortSignal.timeout(1000) });
-		if (!response.ok || (await response.json().catch(() => null))?.name !== "sr-web") {
-			throw new Error(`${origin} is in use by another service`);
+		if (desktop) {
+			// Bind before loading the agent so the browser and the runtime start concurrently.
+			const { WebTerminal } = await import("../../../packages/coding-agent/src/modes/web/web-terminal.ts");
+			terminal = new WebTerminal(false);
+			try {
+				openBrowser(await terminal.open(port, true));
+			} catch (error) {
+				if (!reopen || !(error instanceof Error) || !("code" in error) || error.code !== "EADDRINUSE") throw error;
+				const origin = `http://127.0.0.1:${port}`;
+				const response = await fetch(`${origin}/health`, { redirect: "manual", signal: AbortSignal.timeout(1000) });
+				if (!response.ok || (await response.json().catch(() => null))?.name !== "sr-web")
+					throw new Error(`${origin} is in use by another service`);
+				openBrowser(origin);
+				return;
+			}
 		}
-		openBrowser(origin);
+		const { setupCli } = await import("../../../packages/coding-agent/src/cli/setup.ts");
+		setupCli();
+		// Give the static page a chance to render before the synchronous part of the CLI module load.
+		// A slow or unopened browser must not hold up agent initialization.
+		if (terminal) await Promise.race([terminal.waitForBrowser(), delay(200, undefined, { ref: false })]);
+		const { main } = await import("../../../packages/coding-agent/src/main.ts");
+		await main(["--web", ...args], { web: { port, openBrowser: false, terminal } });
+	} finally {
+		await terminal?.close();
 	}
 }
 await launch().catch((error: unknown) => {

@@ -104,14 +104,19 @@ export class ToolExecutionComponent extends Container {
 		this.updateDisplay();
 	}
 
-	getProgressText(): string {
-		if (!this.executionStarted || !this.isPartial) return "";
-		return (
-			this.result?.content
-				.filter((block) => block.type === "text")
-				.map((block) => block.text)
-				.join("\n") ?? ""
-		);
+	getRunningTool() {
+		if (!this.executionStarted || !this.isPartial) return undefined;
+		const target = this.args?.path ?? this.args?.command ?? this.args?.pattern;
+		return {
+			id: this.toolCallId,
+			name: this.toolName,
+			target: typeof target === "string" ? target.split("\n", 1)[0] : undefined,
+			progress:
+				this.result?.content
+					.filter((block) => block.type === "text")
+					.map((block) => block.text)
+					.join("\n") ?? "",
+		};
 	}
 
 	private getCallRenderer(): ToolDefinition<any, any>["renderCall"] | undefined {

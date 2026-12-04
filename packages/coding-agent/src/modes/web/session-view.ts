@@ -1,7 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { type Component, Container, SelectList, SettingsList, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { type Component, Container, SelectList, SettingsList } from "@earendil-works/pi-tui";
+import type { ReplacedSessionContext } from "../../core/extensions/index.ts";
 import type { SessionManager } from "../../core/session-manager.ts";
+import type { SettingsManager } from "../../core/settings-manager.ts";
 import { ExtensionSelectorComponent } from "../interactive/components/extension-selector.ts";
 import { ModelSelectorComponent } from "../interactive/components/model-selector.ts";
 import { SessionSelectorComponent } from "../interactive/components/session-selector.ts";
@@ -9,6 +11,7 @@ import { SettingsSelectorComponent } from "../interactive/components/settings-se
 import { ThinkingSelectorComponent } from "../interactive/components/thinking-selector.ts";
 import { TreeSelectorComponent } from "../interactive/components/tree-selector.ts";
 import { UserMessageSelectorComponent } from "../interactive/components/user-message-selector.ts";
+import type { WebTerminal } from "./web-terminal.ts";
 
 type Block =
 	| { type: "text" | "thinking" | "code"; text: string }
@@ -66,7 +69,12 @@ export function webMessage(message: AgentMessage, hideThinking: boolean): WebMes
 	}
 }
 
-export function webHistory(manager: SessionManager, hideThinking: boolean, showImages: boolean) {
+export function webHistory(
+	manager: SessionManager,
+	hideThinking: boolean,
+	showImages: boolean,
+	id = manager.getSessionId(),
+) {
 	const messages: (WebMessage & { id: string })[] = [];
 	for (const entry of manager.buildContextEntries()) {
 		if (entry.type === "message") {
@@ -86,7 +94,7 @@ export function webHistory(manager: SessionManager, hideThinking: boolean, showI
 	if (!showImages) {
 		for (const message of messages) message.blocks = message.blocks.filter((block) => block.type !== "image");
 	}
-	return { id: manager.getSessionId(), leaf: manager.getLeafId(), hideThinking, showImages, messages };
+	return { id, leaf: manager.getLeafId(), hideThinking, showImages, messages };
 }
 
 export function dialogKind(component?: Component) {
@@ -123,13 +131,6 @@ export function dialogList(
 	return undefined;
 }
 
-export function dialogText(lines: readonly string[]): string {
-	return lines
-		.map((line) => stripTerminalSequences(line).trimEnd())
-		.join("\n")
-		.trim();
-}
-
 export type WebAction =
 	| {
 			type:
@@ -138,22 +139,27 @@ export type WebAction =
 				| "removeAttachment"
 				| "attachImagePath"
 				| "archive"
+				| "archiveProject"
+				| "deleteProject"
 				| "restore"
 				| "deleteSession"
+				| "focusSession"
+				| "defaultDirectory"
 				| "command"
-				| "complete"
-				| "project"
 				| "browse"
-				| "resume"
 				| "choose"
 				| "diff";
 			value: string;
 	  }
-	| { type: "submit" | "followUp"; value: string; attachments?: string[] }
+	| { type: "project" | "resume"; value: string; addProject?: boolean }
+	| { type: "renameProject"; value: string; cwd?: string }
+	| { type: "renameSession"; value: string; name: string }
+	| { type: "complete"; value: string; cursor?: number }
+	| { type: "submit" | "followUp" | "steer"; value: string; attachments?: string[] }
 	| { type: "keys"; value: string[] }
 	| { type: "toggle"; value: string; checked: boolean }
 	| { type: "attach"; name: string; data: string }
-	| { type: "stop" | "projects" | "changes" | "archives" };
+	| { type: "stop" | "projects" | "changes" | "archives" | "subscriptionUsage" | "connectUsage" };
 
 export function parseAction(body: unknown): WebAction | undefined {
 	if (!body || typeof body !== "object" || !("type" in body)) return;
@@ -162,8 +168,11 @@ export function parseAction(body: unknown): WebAction | undefined {
 		case "archives":
 		case "projects":
 		case "changes":
+		case "subscriptionUsage":
+		case "connectUsage":
 			return { type: body.type };
 		case "submit":
+		case "steer":
 		case "followUp": {
 			if (!("value" in body) || typeof body.value !== "string") return;
 			if (!("attachments" in body)) return { type: body.type, value: body.value };
@@ -177,20 +186,50 @@ export function parseAction(body: unknown): WebAction | undefined {
 			break;
 		}
 		case "draft":
+		case "focusSession":
+		case "defaultDirectory":
 		case "attachmentPreview":
 		case "removeAttachment":
 		case "attachImagePath":
 		case "archive":
+		case "archiveProject":
+		case "deleteProject":
 		case "restore":
 		case "deleteSession":
 		case "command":
-		case "complete":
 		case "diff":
-		case "project":
 		case "browse":
-		case "resume":
 		case "choose":
 			if ("value" in body && typeof body.value === "string") return { type: body.type, value: body.value };
+			break;
+		case "project":
+		case "resume":
+			if ("value" in body && typeof body.value === "string")
+				return { type: body.type, value: body.value, addProject: "addProject" in body && body.addProject === true };
+			break;
+		case "complete": {
+			if (!("value" in body) || typeof body.value !== "string") return;
+			if (!("cursor" in body)) return { type: "complete", value: body.value };
+			const cursor = body.cursor;
+			if (typeof cursor === "number" && Number.isInteger(cursor) && cursor >= 0 && cursor <= body.value.length)
+				return { type: "complete", value: body.value, cursor };
+			break;
+		}
+		case "renameSession":
+			if (
+				"value" in body &&
+				typeof body.value === "string" &&
+				"name" in body &&
+				typeof body.name === "string" &&
+				body.name.trim()
+			)
+				return { type: "renameSession", value: body.value, name: body.name.trim() };
+			break;
+		case "renameProject":
+			if ("value" in body && typeof body.value === "string") {
+				if (!("cwd" in body)) return { type: "renameProject", value: body.value };
+				if (typeof body.cwd === "string") return { type: "renameProject", value: body.value, cwd: body.cwd };
+			}
 			break;
 		case "keys":
 			if (
@@ -223,9 +262,28 @@ export function parseAction(body: unknown): WebAction | undefined {
 	return;
 }
 
+export interface WebSessionRow {
+	id?: string;
+	file?: string;
+	label: string;
+	saved: boolean;
+	modified: number;
+	status?: "idle" | "working" | "blocked" | "done" | "error";
+}
+
 export interface WebSessionView {
-	id(): string;
-	state(): object;
+	manager(): SessionManager;
+	settings(): SettingsManager;
+	context(): ReplacedSessionContext;
+	pendingText(): string;
+	row(): WebSessionRow | undefined;
+	foreground(active: boolean): void;
+	dispose(): Promise<void>;
+	shutdown(): Promise<void>;
+	rename(name: string): void;
+	canReuseDraft(): boolean;
+	canRemove(): boolean;
+	state(editor?: WebTerminal): object;
 	history(): ReturnType<typeof webHistory>;
-	action(action: WebAction, dialogId?: number): Promise<unknown>;
+	action(action: WebAction, dialogId?: number, signal?: AbortSignal, editor?: WebTerminal): Promise<unknown>;
 }

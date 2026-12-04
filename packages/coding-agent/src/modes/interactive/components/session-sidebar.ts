@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { contentText } from "@earendil-works/pi-ai";
 import {
 	type Component,
 	type Focusable,
@@ -13,6 +14,7 @@ import {
 	truncateToWidth,
 } from "@earendil-works/pi-tui";
 import { SessionManager } from "../../../core/session-manager.ts";
+import { shortSessionTitle } from "../../../utils/session-title.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
 import { getSessionPathKey } from "./session-selector.ts";
@@ -25,23 +27,19 @@ function displayTitle(text: string): string {
 }
 
 interface SessionActivity {
+	hasMessages: boolean;
 	firstMessage: string;
 	modified: number;
 }
 
 function recordActivity(activity: SessionActivity, message: AgentMessage, fallbackTime?: string): void {
 	if (message.role !== "user" && message.role !== "assistant") return;
+	activity.hasMessages = true;
 	const time = message.timestamp ?? Date.parse(fallbackTime ?? "");
 	if (time > activity.modified) activity.modified = time;
 	if (message.role === "user" && !activity.firstMessage) {
-		const text =
-			typeof message.content === "string"
-				? message.content
-				: message.content
-						.filter((block) => block.type === "text")
-						.map((block) => block.text)
-						.join(" ");
-		activity.firstMessage = displayTitle(text);
+		const text = contentText(message.content);
+		activity.firstMessage = text.trim() ? shortSessionTitle(text) : "图片";
 	}
 }
 
@@ -122,12 +120,6 @@ export class SessionSidebar implements Component, Focusable {
 		if (signal.aborted) return;
 		const manager = this.manager;
 		try {
-			if (!this.activity) {
-				this.activity = { firstMessage: "", modified: 0 };
-				for (const entry of manager.getEntries()) {
-					if (entry.type === "message") recordActivity(this.activity, entry.message, entry.timestamp);
-				}
-			}
 			const sessions = await SessionManager.list(manager.getCwd(), manager.getSessionDir(), undefined, signal);
 			if (signal.aborted) return;
 			const currentFile = manager.getSessionFile();
@@ -137,7 +129,8 @@ export class SessionSidebar implements Component, Focusable {
 				.filter((session) => session.id !== currentId || getSessionPathKey(session.path) !== currentKey)
 				.map((session) => ({
 					value: session.path,
-					label: session.name ?? (session.messageCount === 0 ? "暂无消息" : session.firstMessage),
+					label:
+						session.name ?? (session.messageCount === 0 ? "暂无消息" : shortSessionTitle(session.firstMessage)),
 					modified: session.modified.getTime(),
 				}));
 			this.error = undefined;
@@ -152,7 +145,7 @@ export class SessionSidebar implements Component, Focusable {
 
 	private rebuildList(): void {
 		const currentPath = this.manager.getSessionFile() ?? "";
-		const title = displayTitle(this.manager.getSessionName() ?? "") || this.activity?.firstMessage || "新会话";
+		const title = displayTitle(this.getCurrentTitle());
 		const modified = this.activity?.modified || Date.parse(this.manager.getHeader()?.timestamp ?? "");
 		const items: SelectItem[] = this.saved.map((item) => ({
 			value: item.value,
@@ -169,9 +162,19 @@ export class SessionSidebar implements Component, Focusable {
 		this.list.onSelect = (item) => void this.select(item.value);
 	}
 
-	getSavedSessions(): readonly { value: string; label: string }[] {
-		this.ensureLoaded();
-		return this.saved;
+	getCurrentActivity(): Readonly<SessionActivity> {
+		if (!this.activity) {
+			this.activity = { hasMessages: false, firstMessage: "", modified: 0 };
+			for (const entry of this.manager.getEntries()) {
+				if (entry.type === "message") recordActivity(this.activity, entry.message, entry.timestamp);
+			}
+		}
+		return this.activity;
+	}
+
+	getCurrentTitle(): string {
+		const activity = this.getCurrentActivity();
+		return stripTerminalSequences(this.manager.getSessionName() ?? "") || activity.firstMessage || "新会话";
 	}
 
 	private async select(path: string): Promise<void> {

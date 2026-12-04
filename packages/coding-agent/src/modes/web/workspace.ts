@@ -6,10 +6,11 @@ import { promisify } from "node:util";
 import type { SessionInfo } from "../../core/session-manager.ts";
 import { detectSupportedImageMimeType } from "../../utils/mime.ts";
 import { getPathComparisonKey, pathsEqual } from "../../utils/paths.ts";
+import { sessionDisplayTitle } from "../../utils/session-title.ts";
 
 const run = promisify(execFile);
 
-async function isAvailableProjectDirectory(cwd: string): Promise<boolean> {
+export async function isAvailableProjectDirectory(cwd: string): Promise<boolean> {
 	// Older runtime tests saved sessions in the user's profile and sometimes left the fixture directory on disk.
 	const [tempEntry] = relative(tmpdir(), cwd).split(sep, 1);
 	if (/^pi-runtime-(?:suite|cwd-[ab]|other)-\d{13}-[a-z0-9]+$/i.test(tempEntry)) return false;
@@ -30,7 +31,7 @@ export async function listProjectSessions(currentCwd: string, sessions: readonly
 			return group.map((session) => ({
 				cwd,
 				file: session.path,
-				name: session.name || session.firstMessage || "新会话",
+				name: sessionDisplayTitle(session.name, session.firstMessage),
 			}));
 		}),
 	);

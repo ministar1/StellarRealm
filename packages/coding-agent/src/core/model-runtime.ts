@@ -67,6 +67,7 @@ import {
 	classifierErrorResult,
 	imageErrorResult,
 } from "@earendil-works/pi-ai/utils/model-operations";
+import { OpenAISubscriptionUsage } from "@earendil-works/pi-ai/utils/openai-subscription-usage";
 import { getAgentDir } from "../config.ts";
 import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
 import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
@@ -172,6 +173,7 @@ function mergeHeaders(
 
 /** Configured pi-ai Models collection used by coding-agent and SDK consumers. */
 export class ModelRuntime implements Models {
+	readonly openAIUsage: OpenAISubscriptionUsage;
 	private readonly models: MutableModels;
 	private readonly credentials: RuntimeCredentials;
 	private readonly defaultBuiltins: ReadonlyMap<string, Provider>;
@@ -206,6 +208,7 @@ export class ModelRuntime implements Models {
 		modelNetworkEnabled: boolean,
 	) {
 		this.credentials = credentials;
+		this.openAIUsage = new OpenAISubscriptionUsage(credentials);
 		this.config = config;
 		this.modelsPath = modelsPath;
 		this.modelNetworkEnabled = modelNetworkEnabled;

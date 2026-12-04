@@ -1950,6 +1950,42 @@ export class SessionManager {
 		return undefined;
 	}
 
+	/** Select physical histories for a bulk project operation using only their headers. */
+	static async listProjectSessionFiles(
+		cwd: string,
+		sessionDir: string | undefined,
+		includeArchived: boolean,
+	): Promise<string[]> {
+		const project = resolvePath(cwd);
+		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDirPath(project);
+		const entries = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return [];
+			throw error;
+		});
+		const names = new Set(entries.map((entry) => entry.name));
+		const files: string[] = [];
+		for (const entry of entries) {
+			if (
+				!entry.isFile() ||
+				!entry.name.endsWith(".jsonl") ||
+				(!includeArchived && names.has(`${entry.name}.archived`))
+			)
+				continue;
+			const file = join(dir, entry.name);
+			// Different projects can share a custom store or map to the same encoded directory name.
+			let header: SessionHeader | null;
+			try {
+				header = readSessionHeader(file);
+			} catch (error) {
+				if (!(error instanceof SessionHeaderScanLimitError)) throw error;
+				const first = loadEntriesFromFile(file)[0];
+				header = first?.type === "session" ? first : null;
+			}
+			if (header && sessionCwdMatches(getSessionHeaderCwd(header), project)) files.push(file);
+		}
+		return files;
+	}
+
 	/**
 	 * List all sessions for a directory.
 	 * @param cwd Working directory (used to compute default session directory)

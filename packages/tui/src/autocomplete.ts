@@ -1,5 +1,6 @@
 import { spawn } from "child_process";
 import { readdirSync, statSync } from "fs";
+import { readdir } from "fs/promises";
 import { homedir } from "os";
 import { basename, dirname, join } from "path";
 import { fuzzyFilter } from "./fuzzy.ts";
@@ -221,7 +222,7 @@ async function walkDirectoryWithFd(
 				return;
 			}
 
-			const lines = stdout.trim().split("\n").filter(Boolean);
+			const lines = stdout.split(/\r?\n/).filter(Boolean);
 			const results: Array<{ path: string; isDirectory: boolean }> = [];
 
 			for (const line of lines) {
@@ -753,16 +754,33 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		return score;
 	}
 
-	private async getBaseDirSuggestions(
+	private async findFileEntries(
 		baseDir: string,
 		query: string,
 		signal: AbortSignal,
 	): Promise<Array<{ path: string; isDirectory: boolean }>> {
-		if (!this.fdPath || signal.aborted) {
-			return [];
+		if (this.fdPath) {
+			const root = await walkDirectoryWithFd(baseDir, this.fdPath, query, 100, signal, 1);
+			const recursive = await walkDirectoryWithFd(baseDir, this.fdPath, query, 100, signal);
+			return [...new Map([...root, ...recursive].map((entry) => [entry.path, entry])).values()];
 		}
 
-		return await walkDirectoryWithFd(baseDir, this.fdPath, query, 100, signal, 1);
+		// Offline installs can lack fd. Search nearby files first and never follow directory symlinks.
+		const entries: Array<{ path: string; isDirectory: boolean }> = [];
+		const directories = [""];
+		for (const directory of directories) {
+			if (signal.aborted) break;
+			const children = await readdir(join(baseDir, directory), { withFileTypes: true }).catch(() => []);
+			for (const child of children) {
+				const isDirectory = child.isDirectory();
+				if (isDirectory && [".git", "node_modules"].includes(child.name)) continue;
+				const path = directory + child.name + (isDirectory ? "/" : "");
+				if (isDirectory && query) directories.push(path);
+				if (!query || this.scoreEntry(path, query, isDirectory) > 0) entries.push({ path, isDirectory });
+			}
+			if (entries.length >= 100) break;
+		}
+		return entries;
 	}
 
 	// Fuzzy file search using fd (fast, respects .gitignore)
@@ -770,7 +788,7 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		query: string,
 		options: { isQuotedPrefix: boolean; signal: AbortSignal },
 	): Promise<AutocompleteItem[]> {
-		if (!this.fdPath || options.signal.aborted) {
+		if (options.signal.aborted) {
 			return [];
 		}
 
@@ -778,17 +796,7 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 			const scopedQuery = this.resolveScopedFuzzyQuery(query);
 			const fdBaseDir = scopedQuery?.baseDir ?? this.basePath;
 			const fdQuery = scopedQuery?.query ?? query;
-			const baseDirEntries = await this.getBaseDirSuggestions(fdBaseDir, fdQuery, options.signal);
-			const recursiveEntries = await walkDirectoryWithFd(fdBaseDir, this.fdPath, fdQuery, 100, options.signal);
-			const seenPaths = new Set(baseDirEntries.map((entry) => entry.path));
-			const entries = [
-				...baseDirEntries,
-				...recursiveEntries.filter((entry) => {
-					if (seenPaths.has(entry.path)) return false;
-					seenPaths.add(entry.path);
-					return true;
-				}),
-			];
+			const entries = await this.findFileEntries(fdBaseDir, fdQuery, options.signal);
 			if (options.signal.aborted) {
 				return [];
 			}

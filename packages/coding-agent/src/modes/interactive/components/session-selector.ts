@@ -7,6 +7,7 @@ import {
 	getKeybindings,
 	Input,
 	Spacer,
+	stripTerminalSequences,
 	Text,
 	truncateToWidth,
 	visibleWidth,
@@ -15,6 +16,7 @@ import { KeybindingsManager } from "../../../core/keybindings.ts";
 import { deleteSessionPermanently } from "../../../core/session-files.ts";
 import type { SessionInfo, SessionListProgress } from "../../../core/session-manager.ts";
 import { canonicalizePath, getPathComparisonKey, shortenHomePath } from "../../../utils/paths.ts";
+import { sessionDisplayTitle } from "../../../utils/session-title.ts";
 import { uiText } from "../../../utils/ui-text.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
@@ -282,7 +284,10 @@ class SessionList implements Component, Focusable {
 		if (this.confirmingDeletePath !== null) return [];
 		return this.filteredSessions.map(({ session }) => ({
 			value: session.path,
-			label: session.name || session.firstMessage || uiText("New session"),
+			label:
+				session.name || session.messageCount
+					? sessionDisplayTitle(session.name, session.firstMessage)
+					: uiText("New session"),
 			description: session.cwd,
 		}));
 	}
@@ -494,7 +499,9 @@ class SessionList implements Component, Focusable {
 			// Session display text (name or first message)
 			const hasName = !!session.name;
 			const displayText = session.name ?? session.firstMessage;
-			const normalizedMessage = displayText.replace(/[\x00-\x1f\x7f]/g, " ").trim();
+			const normalizedMessage = stripTerminalSequences(displayText)
+				.replace(/[\x00-\x1f\x7f]/g, " ")
+				.trim();
 
 			// Right side: message count and age
 			const age = formatSessionDate(session.modified);
@@ -816,6 +823,8 @@ export class SessionSelectorComponent extends Container implements Focusable {
 		requestRender: () => void,
 		options?: {
 			renameSession?: (sessionPath: string, currentName: string | undefined) => Promise<void>;
+			isOpenSession?: (sessionPath: string) => boolean;
+			onDeleted?: (sessionPath: string) => void;
 			showRenameHint?: boolean;
 			keybindings?: KeybindingsManager;
 		},
@@ -893,9 +902,14 @@ export class SessionSelectorComponent extends Container implements Focusable {
 
 		// Handle session deletion
 		this.sessionList.onDeleteSession = async (sessionPath: string) => {
+			if (options?.isOpenSession?.(sessionPath)) {
+				this.sessionList.onError?.(uiText("Cannot delete the currently active session"));
+				return;
+			}
 			const result = await deleteSessionFile(sessionPath);
 
 			if (result.ok) {
+				options?.onDeleted?.(sessionPath);
 				if (this.currentSessions) {
 					this.currentSessions = this.currentSessions.filter((s) => s.path !== sessionPath);
 				}
