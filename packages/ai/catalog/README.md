@@ -52,4 +52,6 @@ If a catalog change needs new code, either keep the catalog working with old cod
 
 ## Checking changes
 
+`npm run check:model-catalog-compat` uses this repository's latest stable `vX.Y.Z` tag. It overlays the generated catalog on the model data pinned in that tag's `nix/model-catalog.json` and type-checks the tagged source with the result.
+
 `npm run diff:model-catalog -- [provider ...]` from the repository root generates the catalog at `HEAD` and in the worktree and prints the JSON differences.

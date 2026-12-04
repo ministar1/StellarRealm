@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Checks that released pi versions can use the model catalog we are about to publish.
+// Checks that the released StellarRealm client can use the generated model catalog.
 //
 // Problem: pi.dev serves each published catalog to every released pi at or above
 // MINIMUM_PI_VERSION. Released clients use it right away, without updating pi.
@@ -15,41 +15,29 @@
 // against it. pi-ai's types tie each provider to the APIs it implements, so a
 // model with an API its provider lacks is a type error.
 //
-// Only the latest release on npm is checked. If it is older than
-// MINIMUM_PI_VERSION, no released pi receives the catalog, and the check is skipped.
+// StellarRealm releases from Git tags. Use the latest stable tag's source and
+// pinned model catalog. Tags older than MINIMUM_PI_VERSION do not receive this catalog.
 //
-// Usage: node scripts/check-model-catalog-compat.mjs [--catalog <file>]
+// Usage: npm run check:model-catalog-compat -- [--catalog <file>]
 //   --catalog <file>  catalog to check (default: .artifacts/model-catalog/models.all.json,
 //                     written by `npm run generate:model-catalog`)
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { MINIMUM_PI_VERSION } from "./model-catalog-minimum-version.mjs";
 import { compareModelCatalogPiVersions } from "./model-catalog-protocol.ts";
-
-const PI_AI_PACKAGE = "@earendil-works/pi-ai";
-
-/** Read a release's built-in model data (`dist/providers/data`) as model lists by provider. */
-function readBuiltinModels(dataDir) {
-	const builtin = {};
-	for (const file of readdirSync(dataDir)) {
-		if (!file.endsWith(".json") || file === ".manifest.json") continue;
-		const groups = JSON.parse(readFileSync(join(dataDir, file), "utf8"));
-		builtin[file.slice(0, -".json".length)] = Object.values(groups).flatMap((group) => Object.values(group));
-	}
-	return builtin;
-}
+import { execNpmSync } from "./npm-command.mjs";
+import { fetchModelCatalogRevision } from "./update-model-catalog-pin.mjs";
 
 /**
  * Return the models a released client ends up with for each provider it ships:
  * its built-in models, overlaid by the catalog's models with the same type and
  * id. Like mergeModels() in remote-catalog-provider.ts, models missing from the
- * catalog keep their built-in data, and providers the release does not ship are
- * ignored.
+ * catalog keep their built-in data. The release's hydrator selects the providers it ships.
  */
 function mergeReleaseCatalog(builtin, catalog) {
 	const merged = {};
@@ -71,12 +59,18 @@ function run(command, args, cwd) {
 	return result.stdout;
 }
 
-function main() {
+async function main() {
 	const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 	const { values } = parseArgs({ options: { catalog: { type: "string" } } });
 	const catalogPath = resolve(values.catalog ?? join(root, ".artifacts/model-catalog/models.all.json"));
 
-	const release = run("npm", ["view", PI_AI_PACKAGE, "version"], root).trim();
+	const tag = run("git", ["tag", "--list", "v*.*.*", "--sort=-v:refname"], root)
+		.split(/\r?\n/)
+		.find((name) => /^v\d+\.\d+\.\d+$/.test(name));
+	if (!tag) {
+		throw new Error("No stable release tag found. Fetch the repository's release tags before checking compatibility.");
+	}
+	const release = tag.slice(1);
 	if (compareModelCatalogPiVersions(release, MINIMUM_PI_VERSION) < 0) {
 		console.log(
 			`Skipped: the latest release ${release} is older than MINIMUM_PI_VERSION ${MINIMUM_PI_VERSION}, so no released pi receives this catalog.`,
@@ -87,28 +81,24 @@ function main() {
 	const temporaryDir = mkdtempSync(join(tmpdir(), "pi-model-catalog-compat-"));
 	const releaseDir = join(temporaryDir, "release");
 	try {
-		console.log(`Checking the model catalog against pi ${release}...`);
+		console.log(`Checking the model catalog against StellarRealm ${tag}...`);
 		// The release's source code.
 		const archive = join(temporaryDir, "release.tar");
-		run("git", ["archive", "--prefix=release/", "--output", archive, `v${release}`], root);
+		run("git", ["archive", "--prefix=release/", "--output", archive, `refs/tags/${tag}`], root);
 		run("tar", ["xf", archive, "-C", temporaryDir], root);
 
-		// The built-in models users have: the data shipped in the published package.
-		const [{ filename }] = JSON.parse(
-			run("npm", ["pack", `${PI_AI_PACKAGE}@${release}`, "--pack-destination", temporaryDir, "--json"], root),
-		);
-		run("tar", ["xzf", join(temporaryDir, filename), "-C", temporaryDir, "package/dist/providers/data"], root);
-		const builtin = readBuiltinModels(join(temporaryDir, "package/dist/providers/data"));
+		const { revision } = JSON.parse(readFileSync(join(releaseDir, "nix/model-catalog.json"), "utf8"));
+		const builtin = JSON.parse((await fetchModelCatalogRevision(revision)).toString("utf8"));
 		const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
 		const mergedPath = join(temporaryDir, "models.all.json");
 		writeFileSync(mergedPath, JSON.stringify(mergeReleaseCatalog(builtin, catalog)));
 
 		console.log("Installing the release's dependencies...");
-		run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], releaseDir);
+		execNpmSync(["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: releaseDir, stdio: "inherit" });
 		// pi-ai's types depend on the declarations of its workspace dependencies.
 		const { dependencies } = JSON.parse(readFileSync(join(releaseDir, "packages/ai/package.json"), "utf8"));
 		for (const name of Object.keys(dependencies).filter((name) => name.startsWith("@earendil-works/"))) {
-			run("npm", ["run", "build", "--workspace", name], releaseDir);
+			execNpmSync(["run", "build", "--workspace", name], { cwd: releaseDir, stdio: "inherit" });
 		}
 
 		console.log("Type-checking the release's pi-ai with the merged models...");
@@ -128,14 +118,14 @@ function main() {
 				].join("\n"),
 			);
 		}
-		console.log(`The model catalog is compatible with pi ${release}.`);
+		console.log(`The model catalog is compatible with StellarRealm ${tag}.`);
 	} finally {
 		rmSync(temporaryDir, { recursive: true, force: true });
 	}
 }
 
 try {
-	main();
+	await main();
 } catch (error) {
 	console.error(error instanceof Error ? error.message : String(error));
 	process.exitCode = 1;

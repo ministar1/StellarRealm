@@ -16,7 +16,10 @@ function sha256(bytes) {
 	return `sha256-${createHash("sha256").update(bytes).digest("hex")}`;
 }
 
-async function fetchRevision(revision) {
+export async function fetchModelCatalogRevision(revision) {
+	if (typeof revision !== "string" || !REVISION_RE.test(revision)) {
+		throw new Error(`Invalid model catalog revision: ${revision}`);
+	}
 	const response = await fetch(`https://pi.dev/api/models/revisions/${revision}?${MODEL_TYPES}`);
 	if (!response.ok) throw new Error(`Catalog revision ${revision} is unavailable: HTTP ${response.status}`);
 	const bytes = Buffer.from(await response.arrayBuffer());
@@ -93,8 +96,7 @@ export async function updateModelCatalogPin(root, { ifStale = false } = {}) {
 	const current = JSON.parse(readFileSync(pinPath, "utf8")).revision;
 	let currentBytes;
 	if (ifStale) {
-		if (typeof current !== "string" || !REVISION_RE.test(current)) throw new Error(`Invalid pin in ${pinPath}`);
-		currentBytes = await fetchRevision(current);
+		currentBytes = await fetchModelCatalogRevision(current);
 		const problem = hydrationProblem(root, currentBytes);
 		if (problem) {
 			console.error(`Pinned model catalog is stale: ${problem}`);
@@ -104,7 +106,7 @@ export async function updateModelCatalogPin(root, { ifStale = false } = {}) {
 
 	const revision = await fetchLiveCatalog();
 	// Do not record a pin until its immutable URL serves a catalog this checkout can build with.
-	const bytes = await fetchRevision(revision);
+	const bytes = await fetchModelCatalogRevision(revision);
 	if (currentBytes) {
 		// The live catalog is generated from main. Main's code may depend on a model
 		// group the pin lacks, e.g. after a provider gained classifier models or
@@ -130,7 +132,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
 	const args = process.argv.slice(2);
 	const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 	if (args.length === 2 && args[0] === "--hydrate" && REVISION_RE.test(args[1])) {
-		hydrateModelCatalogBytes(root, await fetchRevision(args[1]));
+		hydrateModelCatalogBytes(root, await fetchModelCatalogRevision(args[1]));
 		console.log(`Hydrated model catalog ${args[1]}`);
 	} else if (args.length === 0 || (args.length === 1 && args[0] === "--if-stale")) {
 		const { revision, updated } = await updateModelCatalogPin(root, { ifStale: args[0] === "--if-stale" });
