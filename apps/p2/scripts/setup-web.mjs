@@ -208,7 +208,7 @@ async function setup() {
 	const platform = isWSL() ? "wsl" : process.platform;
 	const desktop = desktopDirectory(platform);
 	if (!desktop) return console.log(`未检测到可用的图形桌面。${fallback}`);
-	const argv = [process.execPath, "--import", "./src/source.ts", "./scripts/launch-web.ts"];
+	const argv = [process.execPath, "./scripts/launch-web.ts"];
 	if (process.env.PORT) {
 		const port = Number(process.env.PORT);
 		if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be between 1 and 65535");

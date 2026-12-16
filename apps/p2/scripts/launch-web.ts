@@ -1,9 +1,24 @@
+import "../src/source.ts";
+import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { WebTerminal } from "../../../packages/coding-agent/src/modes/web/web-terminal.ts";
 import { openBrowser } from "../../../packages/coding-agent/src/utils/open-browser.ts";
 
 async function launch(): Promise<void> {
+	// Older shortcuts preload the resolver relative to apps/p2. Workers would resolve it again
+	// after chdir(), so restart once without that flag. The import above is relative to this file.
+	if (process.execArgv[0] === "--import" && process.execArgv[1] === "./src/source.ts") {
+		const result = spawnSync(process.execPath, [...process.execArgv.slice(2), ...process.argv.slice(1)], {
+			stdio: "inherit",
+			windowsHide: true,
+		});
+		if (result.error) throw result.error;
+		if (result.signal) process.kill(process.pid, result.signal);
+		else process.exitCode = result.status;
+		return;
+	}
+
 	const args = process.argv.slice(2);
 	const serve = args[0] === "--serve";
 	if (serve) args.shift();
