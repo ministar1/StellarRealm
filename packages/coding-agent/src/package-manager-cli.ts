@@ -34,6 +34,7 @@ import {
 } from "./config.ts";
 import type { InlineExtension } from "./core/extensions/types.ts";
 import { ModelRuntime } from "./core/model-runtime.ts";
+import { syncProviderModels } from "./core/model-sync.ts";
 import { DefaultPackageManager, isOfflineModeEnabled } from "./core/package-manager.ts";
 import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
 import { DefaultResourceLoader, formatPackageInstallWarning, isBuiltinExtension } from "./core/resource-loader.ts";
@@ -54,7 +55,12 @@ export type PackageCommand = "install" | "remove" | "update" | "list";
 const MANUAL_UPDATE_MESSAGE =
 	"CLI self-update is disabled in this fork. Update from https://github.com/ministar1/StellarRealm.";
 
-type UpdateTarget = { type: "all" } | { type: "self" } | { type: "extensions"; source?: string } | { type: "models" };
+type UpdateTarget =
+	| { type: "all" }
+	| { type: "self" }
+	| { type: "extensions"; source?: string }
+	| { type: "models" }
+	| { type: "direct-models"; provider?: string };
 
 const MANAGED_INSTALL_MARKER = "managed-install.json";
 const MANAGED_RELEASE_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -322,7 +328,7 @@ function getPackageCommandUsage(command: PackageCommand): string {
 		case "remove":
 			return `${APP_NAME} remove <source> [-l] [--approve|--no-approve]`;
 		case "update":
-			return `${APP_NAME} update [source|self|pi] [--self|--extensions|--models|--all] [--extension <source>] [--approve|--no-approve] [--force]`;
+			return `${APP_NAME} update [source|self|pi] [--self|--extensions|--models [--direct [provider]]|--all] [--extension <source>] [--approve|--no-approve] [--force]`;
 		case "list":
 			return `${APP_NAME} list [--approve|--no-approve]`;
 	}
@@ -397,6 +403,7 @@ Options:
   --self                  Update pi only (default when no target is given)
   --extensions            Update installed packages only
   --models                Refresh model catalogs only
+  --direct [provider]     With --models, query one provider or all configured providers directly
   --all                   Update pi and installed packages
   --extension <source>    Update one package only
   -a, --approve           Trust project-local files for this command
@@ -407,6 +414,7 @@ Short forms:
   ${APP_NAME} update                Update pi only
   ${APP_NAME} update --all          Update pi and all extensions
   ${APP_NAME} update --models       Refresh model catalogs only
+  ${APP_NAME} update --models --direct openai   Sync models using the OpenAI API key
   ${APP_NAME} update <source>       Update one package
   ${APP_NAME} update pi             Update pi only (self works as alias to pi)
 `);
@@ -450,6 +458,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 	let selfFlag = false;
 	let extensionsFlag = false;
 	let modelsFlag = false;
+	let directFlag = false;
 	let allFlag = false;
 	let extensionFlagSource: string | undefined;
 
@@ -493,6 +502,12 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 			} else {
 				invalidOption = invalidOption ?? arg;
 			}
+			continue;
+		}
+
+		if (arg === "--direct" && command === "update") {
+			if (directFlag) conflictingOptions ??= "--direct can only be provided once";
+			directFlag = true;
 			continue;
 		}
 
@@ -558,6 +573,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 	let updateTarget: UpdateTarget | undefined;
 	let showExtensionsSkippedNote = false;
 	if (command === "update") {
+		if (directFlag && !modelsFlag) conflictingOptions ??= "--direct requires --models";
 		if (allFlag && (selfFlag || extensionsFlag || modelsFlag || extensionFlagSource)) {
 			conflictingOptions =
 				conflictingOptions ?? "--all cannot be combined with --self, --extensions, --models, or --extension";
@@ -571,10 +587,10 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 				conflictingOptions =
 					conflictingOptions ?? "--models cannot be combined with --self, --extensions, --all, or --extension";
 			}
-			if (source) {
+			if (source && !directFlag) {
 				conflictingOptions = conflictingOptions ?? "--models cannot be combined with a positional source";
 			}
-			updateTarget = { type: "models" };
+			updateTarget = directFlag ? { type: "direct-models", provider: source } : { type: "models" };
 		} else if (extensionFlagSource) {
 			if (selfFlag || extensionsFlag || allFlag) {
 				conflictingOptions =
@@ -632,6 +648,23 @@ function updateTargetIncludesSelf(target: UpdateTarget): boolean {
 
 function updateTargetIncludesExtensions(target: UpdateTarget): boolean {
 	return target.type === "all" || target.type === "extensions";
+}
+
+async function syncDirectModels(agentDir: string, providerId?: string): Promise<void> {
+	const results = await syncProviderModels(agentDir, providerId);
+	const failures: string[] = [];
+	for (const result of results) {
+		if (result.status === "synced") {
+			console.log(chalk.green(`${result.provider}: synced ${result.total} models (${result.added} new)`));
+		} else if (result.status === "skipped" && !providerId) {
+			console.warn(chalk.yellow(`Skipped ${result.provider}: ${result.reason}`));
+		} else {
+			failures.push(`${result.provider}: ${result.reason}`);
+		}
+	}
+	if (failures.length) throw new Error(`Could not sync models: ${failures.join("; ")}`);
+	if (!results.some((item) => item.status === "synced"))
+		throw new Error("No supported providers configured for direct model sync");
 }
 
 async function refreshModelCatalogs(agentDir: string): Promise<void> {
@@ -1034,9 +1067,16 @@ export async function handlePackageCommand(
 		return true;
 	}
 
-	if (options.command === "update" && options.updateTarget?.type === "models") {
+	if (
+		options.command === "update" &&
+		(options.updateTarget?.type === "models" || options.updateTarget?.type === "direct-models")
+	) {
 		try {
-			await refreshModelCatalogs(getAgentDir());
+			if (options.updateTarget.type === "direct-models") {
+				await syncDirectModels(getAgentDir(), options.updateTarget.provider);
+			} else {
+				await refreshModelCatalogs(getAgentDir());
+			}
 		} catch (error: unknown) {
 			const message = error instanceof Error ? error.message : "Unknown model catalog refresh error";
 			console.error(chalk.red(`Error: ${message}`));

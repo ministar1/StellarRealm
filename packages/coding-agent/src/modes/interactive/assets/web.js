@@ -526,6 +526,37 @@ function settingRow(item, choose, target) {
 	return row;
 }
 
+// Reuse these controls when a settings change repaints the dialog during a request.
+const modelUpdateStatus = el("div", "model-update-status");
+modelUpdateStatus.setAttribute("role", "status");
+const modelUpdateButton = button("更新模型列表", updateModels, "button model-update-button");
+modelUpdateButton.prepend(icon("refresh"));
+modelUpdateButton.dataset.focusKey = "update-models";
+modelUpdateButton.title = "从已配置的供应商获取模型，不切换当前模型";
+
+async function updateModels() {
+	if (modelUpdateButton.disabled) return;
+	modelUpdateButton.disabled = true;
+	modelUpdateButton.replaceChildren(el("span", "session-status working"), "正在更新…");
+	modelUpdateStatus.textContent = "";
+	modelUpdateStatus.classList.remove("error");
+	try {
+		const { updated, added, failed, unsupported } = await action("updateModels");
+		const lines = [];
+		if (updated) lines.push(added ? `已更新 ${updated} 家供应商，新增 ${added} 个模型。` : `已检查 ${updated} 家供应商，未发现新模型。`);
+		if (failed.length) lines.push(`${failed.join("、")} 更新失败，已保留原有列表。请检查网络和登录状态。`);
+		if (unsupported.length) lines.push(`${unsupported.join("、")} 暂不支持同步。`);
+		modelUpdateStatus.textContent = lines.join(" ");
+		modelUpdateStatus.classList.toggle("error", failed.length > 0 || !updated);
+	} catch (error) {
+		modelUpdateStatus.textContent = error.message;
+		modelUpdateStatus.classList.add("error");
+	} finally {
+		modelUpdateButton.replaceChildren(icon("refresh"), "更新模型列表");
+		modelUpdateButton.disabled = false;
+	}
+}
+
 function paintSettings(dialog, choose) {
 	if (dialog.settingsParent) {
 		sheetBody.append(...dialog.choices.map((item) => settingRow(item, choose, dialog.id)));
@@ -549,6 +580,12 @@ function paintSettings(dialog, choose) {
 			link.setAttribute("aria-current", link.textContent === page.title ? "page" : "false");
 		}
 		title.textContent = page.title;
+		modelUpdateButton.remove();
+		modelUpdateStatus.remove();
+		if (dialog.settingsRoot && page.items?.some((item) => item.value === "model-thinking")) {
+			head.append(modelUpdateButton);
+			head.after(modelUpdateStatus);
+		}
 		if (page.archives) {
 			const container = el("div");
 			body.replaceChildren(container);
@@ -570,6 +607,7 @@ function paintSettings(dialog, choose) {
 let choicesSignature;
 function paintDialog(dialog) {
 	if (!dialog) {
+		if (!modelUpdateButton.disabled) modelUpdateStatus.textContent = "";
 		deferredDialog = undefined;
 		if (sheetMode === "session") closeLocal();
 		return;

@@ -551,8 +551,10 @@ export function composeModelProvider(
 	base: Provider | undefined,
 	modelConfig: ModelConfig,
 	extension: ProviderConfigInput | undefined,
+	discovered: readonly ModelsJsonModel[] = [],
 ): Provider {
 	const config = modelConfig.getProvider(providerId);
+	const directModels = discovered.map((model) => modelFromJson(providerId, model, config ?? {}, undefined));
 	let extensionOAuthCredential: OAuthCredentials | undefined;
 	let refreshedExtensionModels: ProviderConfigInput["models"];
 	const currentExtension = (): ProviderConfigInput | undefined =>
@@ -560,11 +562,15 @@ export function composeModelProvider(
 	// models.json modelOverrides are the topmost user-config layer: they apply once,
 	// after custom-model upserts, extension model replacement, and legacy OAuth projection.
 	const getAllModels = (): AnyModel[] => {
-		let models = applyExtension(
-			providerId,
-			applyModelsJson(providerId, getAllProviderModels(base), config),
-			currentExtension(),
-		);
+		const configured = applyModelsJson(providerId, getAllProviderModels(base), config);
+		if (directModels.length) {
+			// Recheck after every remote refresh: a richer catalog definition always wins.
+			const known = new Set(configured.map((model) => model.id));
+			for (const model of directModels) {
+				if (!known.has(model.id)) configured.push(model);
+			}
+		}
+		let models = applyExtension(providerId, configured, currentExtension());
 		if (extensionOAuthCredential && extension?.oauth?.modifyModels) {
 			// The extension hook is chat-only; other model types pass through untouched.
 			models = [

@@ -38,6 +38,21 @@ npm run hydrate:model-data
 
 此版本关闭了 CLI 自更新。要单独更新扩展或模型目录，运行 `sr update --extensions` 或 `sr update --models`。推送版本标签后，发布工作流会把构建和测试通过的独立可执行文件上传到[本仓库的 GitHub Releases](https://github.com/ministar1/StellarRealm/releases)。
 
+### 直接同步供应商模型
+
+在网页「设置 → 模型与连接」中点击「更新模型列表」，即可同步已配置的供应商。新模型会出现在选择器中，当前会话继续使用原模型。
+
+在终端可以单独查询一家供应商。将 `openai` 换成对应的供应商 ID，也可以使用 `models.json` 中的自定义 ID。
+
+```powershell
+sr update --models --direct openai
+sr --list-models openai
+```
+
+省略 ID 可批量同步已配置的供应商。直接同步使用供应商的 API 密钥和请求头，支持提供模型列表的 OpenAI 兼容接口、Anthropic、Google Gemini、Mistral 和 OpenRouter。通过 OpenAI Codex 登录的用户可运行 `sr update --models --direct openai-codex`。其他不支持直接同步的订阅登录仍可使用 `sr update --models`。
+
+同步后在当前会话重新打开 `/model`。结果缓存在 `~/.pi/agent/models-direct.json`，已有目录和手动配置优先。供应商可能只返回模型 ID，缺少的上下文长度、价格等信息可通过 [`models.json` 的 `modelOverrides`](packages/coding-agent/docs/models.md#sync-models-directly) 补充。
+
 ### macOS、Linux 和 Nix
 
 macOS 和 Linux 使用与 Windows 相同的 npm 安装和模型准备命令，在目标项目目录调用源码目录中的 `pi-test.sh`。使用 Nix 时，在本地源码目录运行 `nix build .` 或 `nix run .`。离线构建读取 `nix/model-catalog.json` 固定的模型目录版本。

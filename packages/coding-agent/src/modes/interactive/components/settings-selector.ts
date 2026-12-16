@@ -534,10 +534,6 @@ export class SettingsSelectorComponent extends Container {
 		let currentWarnings = { ...config.warnings };
 		let currentNotices = { ...config.notices };
 		const currentModelThinkingLevels = { ...config.modelThinkingLevels };
-		const defaultModelByValue = new Map(
-			config.availableDefaultModels.map((model) => [modelSettingKey(model), model]),
-		);
-		const currentDefaultModelKey = defaultModelByValue.has(config.defaultModel) ? config.defaultModel : undefined;
 		const currentModelKey = config.currentModel ? modelSettingKey(config.currentModel) : undefined;
 
 		const items: SettingItem[] = [
@@ -687,13 +683,19 @@ export class SettingsSelectorComponent extends Container {
 				description: uiText`Override the default thinking level for specific models. ${cycleThinkingKey} cycles in-session.`,
 				currentValue: modelThinkingOverridesSummary(currentModelThinkingLevels),
 				submenu: (_currentValue, done) => {
+					const defaultModelByValue = new Map(
+						config.availableDefaultModels.map((model) => [modelSettingKey(model), model]),
+					);
+					const currentDefaultModelKey = defaultModelByValue.has(config.defaultModel)
+						? config.defaultModel
+						: undefined;
 					const steps: SteppedSubmenuStep[] = [
 						{
 							key: "model",
 							title: uiText("Per-Model Thinking Level"),
 							description: uiText("Select a model to configure"),
 							options: () => {
-								const sorted = [...config.availableDefaultModels].sort((a, b) => {
+								const sorted = [...defaultModelByValue.values()].sort((a, b) => {
 									const aKey = modelSettingKey(a);
 									const bKey = modelSettingKey(b);
 									if (aKey === currentModelKey) return -1;

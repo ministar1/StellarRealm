@@ -101,7 +101,8 @@ import {
 	resolveModelScopeFromModels,
 } from "../../core/model-resolver.ts";
 import { CredentialSynchronizationError } from "../../core/model-runtime.ts";
-import { DefaultPackageManager } from "../../core/package-manager.ts";
+import { syncProviderModels } from "../../core/model-sync.ts";
+import { DefaultPackageManager, isOfflineModeEnabled } from "../../core/package-manager.ts";
 import { compareProviders } from "../../core/preferred-providers.ts";
 import { findMatchingProviders } from "../../core/provider-matching.ts";
 import { RADIUS_PROVIDER_ID } from "../../core/radius.ts";
@@ -637,6 +638,7 @@ export class InteractiveMode {
 	private webDialogIds = new WeakMap<Component, number>();
 	private nextWebDialogId = 1;
 	private webSwitching = false;
+	private webModelUpdate?: Promise<unknown>;
 	private webInputReady = false;
 	private managedToolStatusStarted = false;
 
@@ -3861,6 +3863,39 @@ export class InteractiveMode {
 		};
 	}
 
+	private async updateWebModels() {
+		if (isOfflineModeEnabled()) throw new Error("当前处于离线模式，无法更新模型列表。");
+		const runtime = this.session.modelRuntime;
+		const before = new Set(runtime.getAvailableSnapshot().map((model) => `${model.provider}/${model.id}`));
+		// Only send provider IDs and counts to the browser. Credential errors may contain local commands.
+		const results = await syncProviderModels(this.runtimeHost.services.agentDir).catch(() => {
+			throw new Error("无法读取模型配置或登录信息，请检查 models.json 和供应商登录状态。");
+		});
+		if (!results.length) throw new Error("请先登录供应商或配置 API 密钥。");
+		const failed = results.filter((item) => item.status === "failed").map((item) => item.provider);
+		const skipped = results.filter((item) => item.status === "skipped").map((item) => item.provider);
+		// Reload successful direct syncs without repeating provider requests. Subscription-only
+		// providers without a direct list can still use the regular published catalog.
+		await runtime.refresh({ allowNetwork: false });
+		const fallback = skipped.filter((id) => runtime.getProvider(id)?.refreshModels);
+		if (fallback.length) {
+			const refresh = await runtime.refresh({
+				providers: fallback,
+				allowNetwork: true,
+				force: true,
+				signal: AbortSignal.timeout(15_000),
+			});
+			failed.push(...(refresh.aborted ? fallback : refresh.errors.keys()));
+		}
+		const unsupported = skipped.filter((id) => !fallback.includes(id));
+		const added = runtime
+			.getAvailableSnapshot()
+			.filter((model) => !before.has(`${model.provider}/${model.id}`)).length;
+		this.updateAvailableProviderCount();
+		this.ui.requestRender();
+		return { updated: results.length - failed.length - unsupported.length, added, failed, unsupported };
+	}
+
 	private async webAction(
 		action: WebAction,
 		dialogId?: number,
@@ -3881,6 +3916,15 @@ export class InteractiveMode {
 		const draft = terminal.session ? undefined : terminal.draft;
 		const dialog = draft ? undefined : this.currentWebDialog();
 		if (dialogId !== dialog?.id) return false;
+		const settingsRoot =
+			dialog?.component instanceof SettingsSelectorComponent && dialog.component.getSettingsList() === dialog.list;
+		if (action.type === "updateModels") {
+			if (!settingsRoot) return false;
+			this.webModelUpdate ??= this.updateWebModels().finally(() => {
+				this.webModelUpdate = undefined;
+			});
+			return this.webModelUpdate;
+		}
 		const useDraftSession = async () => {
 			if (!draft || (await this.openWebSession(terminal, { cwd: draft.cwd })).cancelled) return false;
 			if (action.type === "keys") return terminal.receive(action.value);
@@ -3988,9 +4032,7 @@ export class InteractiveMode {
 				return useDraftSession();
 		}
 		const archiveSettings =
-			dialog?.component instanceof SettingsSelectorComponent &&
-			dialog.component.getSettingsList() === dialog.list &&
-			["archives", "restore", "deleteSession", "renameSession"].includes(action.type);
+			settingsRoot && ["archives", "restore", "deleteSession", "renameSession"].includes(action.type);
 		if (dialog && !archiveSettings) {
 			if (action.type === "keys") (this.ui.terminal as WebTerminal).receive(action.value);
 			else if (action.type === "toggle" && dialog.list instanceof TuiLayouts.SettingsList) {
@@ -6057,6 +6099,7 @@ export class InteractiveMode {
 	private showSettingsSelector(): void {
 		this.showSelector((done) => {
 			let selector: SettingsSelectorComponent | undefined;
+			const modelRuntime = this.session.modelRuntime;
 			const defaultProvider = this.settingsManager.getDefaultProvider();
 			const defaultModelId = this.settingsManager.getDefaultModel();
 			const defaultModel =
@@ -6066,7 +6109,9 @@ export class InteractiveMode {
 					autoCompact: this.session.autoCompactionEnabled,
 					defaultModel,
 					currentModel: this.session.model,
-					availableDefaultModels: this.session.modelRuntime.getAvailableSnapshot(),
+					get availableDefaultModels() {
+						return modelRuntime.getAvailableSnapshot();
+					},
 					showImages: this.settingsManager.getShowImages(),
 					imageWidthCells: this.settingsManager.getImageWidthCells(),
 					autoResizeImages: this.settingsManager.getImageAutoResize(),

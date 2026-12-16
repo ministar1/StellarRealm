@@ -159,7 +159,7 @@ export type WebAction =
 	| { type: "keys"; value: string[] }
 	| { type: "toggle"; value: string; checked: boolean }
 	| { type: "attach"; name: string; data: string }
-	| { type: "stop" | "projects" | "changes" | "archives" | "subscriptionUsage" | "connectUsage" };
+	| { type: "stop" | "projects" | "changes" | "archives" | "subscriptionUsage" | "connectUsage" | "updateModels" };
 
 export function parseAction(body: unknown): WebAction | undefined {
 	if (!body || typeof body !== "object" || !("type" in body)) return;
@@ -170,6 +170,7 @@ export function parseAction(body: unknown): WebAction | undefined {
 		case "changes":
 		case "subscriptionUsage":
 		case "connectUsage":
+		case "updateModels":
 			return { type: body.type };
 		case "submit":
 		case "steer":

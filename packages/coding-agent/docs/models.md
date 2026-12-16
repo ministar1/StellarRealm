@@ -14,6 +14,16 @@ For a built-in provider, start with `/login`, then choose a model with `/model`.
 
 Browse the [model catalog](https://pi.dev/models) for current providers, model IDs, capabilities, context limits, and pricing. Pi starts with its bundled catalog and can overlay newer catalog data from pi.dev. Cached catalog data remains available offline; run `pi update --models` to force a refresh.
 
+## Sync models directly
+
+Run `sr update --models --direct openai` to query a provider before its new models reach the published catalog. Replace `openai` with a provider ID or omit it to query all configured, supported providers. Check the result with `sr --list-models openai` or reopen `/model` in a running session.
+
+The command uses the provider's API key and provider-level headers. It supports OpenAI-compatible model lists, Anthropic, Gemini, Mistral and OpenRouter's key-specific list. OAuth works with `openrouter` and `openai-codex`. For other subscription logins, including ChatGPT under `openai`, use the regular catalog refresh. For a custom provider, set `baseUrl`, `api` and `apiKey` in [`models.json`](#configure-a-compatible-endpoint). You can start with an empty `models` array.
+
+Each successful sync replaces that provider's previous list in `models-direct.json` in the agent directory. Failed or empty responses leave the previous list available offline. Changing the endpoint or API invalidates the cached list. Direct sync only fills gaps in the bundled, published and manually configured models. It never writes to `models.json`.
+
+Listing a model does not guarantee tool calling or account access. For IDs without capability data, the defaults are text input, no thinking, a 128k context window, 16,384 output tokens and zero estimated cost. Use [`modelOverrides`](models-configuration.md#model-overrides) to supply missing metadata.
+
 ## Authenticate
 
 Run `/login` and select a provider. Pi stores credentials in [`auth.json`](configuration.md#agent-directory). Run `/logout` to remove stored credentials for a provider.

@@ -71,7 +71,8 @@ import { OpenAISubscriptionUsage } from "@earendil-works/pi-ai/utils/openai-subs
 import { getAgentDir } from "../config.ts";
 import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
 import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
-import { ModelConfig } from "./model-config.ts";
+import { type DirectModelSource, directModelSource, loadDirectModels } from "./direct-models.ts";
+import { ModelConfig, type ModelsJsonModel } from "./model-config.ts";
 import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
 import {
 	type AuthStatus,
@@ -186,6 +187,7 @@ export class ModelRuntime implements Models {
 	private readonly modelsPath: string | undefined;
 	private readonly modelNetworkEnabled: boolean;
 	private config: ModelConfig;
+	private directModels = new Map<string, ModelsJsonModel[]>();
 	private snapshot: ModelRuntimeSnapshot = {
 		all: [],
 		available: [],
@@ -312,13 +314,14 @@ export class ModelRuntime implements Models {
 	private composeProvider(providerId: string): Provider | undefined {
 		const base = this.nativeExtensionProviders.get(providerId) ?? this.builtins.get(providerId);
 		const extension = this.extensionProviders.get(providerId);
-		if (!this.config.getProvider(providerId) && !extension) {
+		const direct = this.nativeExtensionProviders.has(providerId) ? undefined : this.directModels.get(providerId);
+		if (!this.config.getProvider(providerId) && !extension && !direct?.length) {
 			// No overlays: use the builtin untouched so its auth/login/stream behavior is exact.
 			this.compositionErrors.delete(providerId);
 			return base;
 		}
 		try {
-			const provider = composeModelProvider(providerId, base, this.config, extension);
+			const provider = composeModelProvider(providerId, base, this.config, extension, direct);
 			this.compositionErrors.delete(providerId);
 			return provider;
 		} catch (error) {
@@ -448,6 +451,10 @@ export class ModelRuntime implements Models {
 
 	getProvider(providerId: string): Provider | undefined {
 		return this.models.getProvider(providerId);
+	}
+
+	getDirectModelSource(providerId: string): DirectModelSource | undefined {
+		return directModelSource(providerId, this.builtins.get(providerId), this.config.getProvider(providerId));
 	}
 
 	getModels(providerId?: string): readonly Model<Api>[] {
@@ -893,6 +900,11 @@ export class ModelRuntime implements Models {
 	async refresh(options: ModelsRefreshOptions = {}): Promise<ModelsRefreshResult> {
 		this.config = await ModelConfig.load(this.modelsPath);
 		this.configureRadiusProviders();
+		this.directModels = await loadDirectModels(
+			this.modelsPath,
+			(id) => this.getDirectModelSource(id),
+			options.signal,
+		);
 		if (options.providers) {
 			for (const providerId of new Set(options.providers)) this.recomposeProvider(providerId);
 			this.updateModelSnapshot();

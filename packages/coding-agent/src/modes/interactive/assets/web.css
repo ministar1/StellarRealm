@@ -1142,6 +1142,26 @@ textarea.input {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.model-update-button {
+	min-height: var(--control-sm);
+	padding-inline: var(--s3);
+}
+.model-update-button:disabled {
+	cursor: progress;
+	color: var(--muted);
+}
+.model-update-status {
+	padding: var(--s3) var(--x) 0;
+	font-size: var(--fs-sm);
+	color: var(--add-ink);
+	overflow-wrap: anywhere;
+}
+.model-update-status:empty {
+	padding: 0;
+}
+.model-update-status.error {
+	color: var(--bad);
+}
 .settings-page-body {
 	flex: 1;
 	min-height: 0;

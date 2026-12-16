@@ -281,6 +281,7 @@ This fork ships without a self-update service. `pi update` and `pi update --self
 | Update installed extensions | `pi update --extensions` |
 | Update one installed package | `pi update <source>` |
 | Refresh model catalogs | `pi update --models` |
+| [Sync models directly from one provider or all configured providers](models.md#sync-models-directly) | `pi update --models --direct [provider]` |
 | Update installed extensions and report the CLI update status | `pi update --all` |
 
 #### Custom update command
