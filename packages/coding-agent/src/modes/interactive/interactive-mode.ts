@@ -3788,12 +3788,16 @@ export class InteractiveMode {
 			image: Boolean(item.mimeType),
 		}));
 		const draft = terminal.session ? undefined : terminal.draft;
+		// A draft can keep its runtime directory after the project leaves the sidebar.
+		const cwd = draft?.cwd ?? manager.getCwd();
+		const project = terminal.workspace.hasProject(cwd)
+			? { cwd, projectName: (terminal.workspace.settings ?? this.settingsManager).getProjectName(cwd) }
+			: {};
 		if (draft) {
 			return {
 				isDraft: true,
 				id: draft.id,
-				cwd: draft.cwd,
-				projectName: terminal.workspace.settings!.getProjectName(draft.cwd),
+				...project,
 				leaf: null,
 				hideThinking: true,
 				showImages: false,
@@ -3821,8 +3825,7 @@ export class InteractiveMode {
 			ready: this.webInputReady,
 			hideThinking: this.hideThinkingBlock,
 			showImages: this.settingsManager.getShowImages(),
-			cwd: manager.getCwd(),
-			projectName: (terminal.workspace.settings ?? this.settingsManager).getProjectName(manager.getCwd()),
+			...project,
 			name: this.sessionSidebar?.getCurrentTitle() ?? manager.getSessionName(),
 			file: manager.getSessionFile(),
 			saved: manager.isSavedProjectSession(),

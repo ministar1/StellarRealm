@@ -1239,12 +1239,13 @@ function paint(frame) {
 		paintDialog(frame.dialog);
 		return;
 	}
-	const project = frame.projectName;
 	const title = frame.name || "新会话";
-	document.title = (title === "新会话" ? project : title) + " · StellarRealm";
+	document.title = (title === "新会话" ? frame.projectName ?? title : title) + " · StellarRealm";
 	byId("title").textContent = title;
-	byId("cwd").textContent = document.querySelector(".title-cwd").textContent = frame.cwd;
-	byId("cwd").title = document.querySelector(".title-cwd").title = frame.cwd;
+	for (const label of [byId("cwd"), document.querySelector(".title-cwd")]) {
+		label.textContent = frame.cwd ?? "当前无工作目录";
+		label.title = frame.cwd ?? "";
+	}
 	if (changedProject) {
 		const selected = frame.projects.find((item) => item.cwd === frame.cwd || item.sessions.some((row) => row.id === frame.id));
 		if (selected) collapsedProjects.delete(selected.cwd);

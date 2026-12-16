@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- After you delete the active project, the web chat shows “当前无工作目录” and clears the old project name from the browser tab.
 - Long fallback titles and previously saved titles display a plain ellipsis in web session lists.
 
 - Selecting a web conversation preserves its sidebar position and clears its completion indicator. The new conversation button reopens the project's draft. Its first message creates a sidebar entry.
