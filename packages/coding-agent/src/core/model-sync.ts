@@ -1,11 +1,12 @@
 import { join } from "node:path";
-import { fetchDirectModels, saveDirectModels } from "./direct-models.ts";
+import { fetchDirectModels, ModelListRequestError, saveDirectModels } from "./direct-models.ts";
 import { ModelRuntime } from "./model-runtime.ts";
 import { isOfflineModeEnabled } from "./package-manager.ts";
 
 type SyncResult =
 	| { provider: string; status: "synced"; total: number; added: number }
-	| { provider: string; status: "failed" | "skipped"; reason: string };
+	| { provider: string; status: "failed"; reason: string; httpStatus?: number }
+	| { provider: string; status: "skipped"; reason: string };
 
 /** Use only global provider definitions and their credentials, independent of project extensions. */
 export async function syncProviderModels(agentDir: string, providerId?: string): Promise<SyncResult[]> {
@@ -32,7 +33,9 @@ export async function syncProviderModels(agentDir: string, providerId?: string):
 			ids.map(async (provider): Promise<SyncResult> => {
 				const source = runtime.getDirectModelSource(provider);
 				const supportsLogin =
-					provider === "openrouter" || (provider === "openai-codex" && source?.api === "openai-codex-responses");
+					provider === "openrouter" ||
+					(provider === "openai" && source?.api === "openai-responses") ||
+					(provider === "openai-codex" && source?.api === "openai-codex-responses");
 				if (!source || (runtime.isUsingOAuth(provider) && !supportsLogin)) {
 					const reason = !source
 						? "unsupported provider API or missing baseUrl/api"
@@ -51,6 +54,7 @@ export async function syncProviderModels(agentDir: string, providerId?: string):
 					return {
 						provider,
 						status: "failed",
+						httpStatus: cause instanceof ModelListRequestError ? cause.status : undefined,
 						reason: cause instanceof Error ? cause.message : "Model sync failed",
 					};
 				}

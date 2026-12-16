@@ -3867,17 +3867,17 @@ export class InteractiveMode {
 		if (isOfflineModeEnabled()) throw new Error("当前处于离线模式，无法更新模型列表。");
 		const runtime = this.session.modelRuntime;
 		const before = new Set(runtime.getAvailableSnapshot().map((model) => `${model.provider}/${model.id}`));
-		// Only send provider IDs and counts to the browser. Credential errors may contain local commands.
 		const results = await syncProviderModels(this.runtimeHost.services.agentDir).catch(() => {
 			throw new Error("无法读取模型配置或登录信息，请检查 models.json 和供应商登录状态。");
 		});
 		if (!results.length) throw new Error("请先登录供应商或配置 API 密钥。");
-		const failed = results.filter((item) => item.status === "failed").map((item) => item.provider);
-		const skipped = results.filter((item) => item.status === "skipped").map((item) => item.provider);
 		// Reload successful direct syncs without repeating provider requests. Subscription-only
 		// providers without a direct list can still use the regular published catalog.
 		await runtime.refresh({ allowNetwork: false });
-		const fallback = skipped.filter((id) => runtime.getProvider(id)?.refreshModels);
+		const fallback = results
+			.filter((item) => item.status === "skipped" && runtime.getProvider(item.provider)?.refreshModels)
+			.map((item) => item.provider);
+		const refreshed = new Set<string>();
 		if (fallback.length) {
 			const refresh = await runtime.refresh({
 				providers: fallback,
@@ -3885,15 +3885,30 @@ export class InteractiveMode {
 				force: true,
 				signal: AbortSignal.timeout(15_000),
 			});
-			failed.push(...(refresh.aborted ? fallback : refresh.errors.keys()));
+			for (const id of fallback) {
+				if (!refresh.aborted && !refresh.errors.has(id)) refreshed.add(id);
+			}
 		}
-		const unsupported = skipped.filter((id) => !fallback.includes(id));
-		const added = runtime
-			.getAvailableSnapshot()
-			.filter((model) => !before.has(`${model.provider}/${model.id}`)).length;
+		const added = runtime.getAvailableSnapshot().filter((model) => !before.has(`${model.provider}/${model.id}`));
 		this.updateAvailableProviderCount();
 		this.ui.requestRender();
-		return { updated: results.length - failed.length - unsupported.length, added, failed, unsupported };
+		// Never forward raw errors or provider response bodies. They may contain credentials.
+		return results.map((item) => {
+			const provider = item.provider;
+			const name = runtime.getProvider(provider)?.name ?? provider;
+			if (item.status === "failed") return { provider, name, status: "failed", httpStatus: item.httpStatus };
+			if (item.status === "skipped" && !refreshed.has(provider)) {
+				return { provider, name, status: fallback.includes(provider) ? "failed" : "unsupported" };
+			}
+			const models = added.filter((model) => model.provider === provider);
+			return {
+				provider,
+				name,
+				status: item.status === "synced" ? "synced" : "catalog",
+				added: models.length,
+				examples: models.slice(0, 3).map((model) => model.id),
+			};
+		});
 	}
 
 	private async webAction(

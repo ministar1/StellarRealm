@@ -680,10 +680,9 @@ async function runMain(cliArgs: string[], options: MainOptions | undefined, term
 
 	if (await handlePackageCommand(args, { extensionFactories })) {
 		const exitCode = process.exitCode ?? 0;
-		if (process.platform === "win32" && exitCode === 0 && args[0] === "update") {
-			// We normally prefer process.exit(0) for package commands so bad extensions cannot keep
-			// one-shot commands alive. On Windows, Node can assert after fetch() if process.exit(0)
-			// runs during teardown; let successful `pi update` drain naturally instead.
+		if (process.platform === "win32" && args[0] === "update" && (exitCode === 0 || args.includes("--models"))) {
+			// Node on Windows can assert if process.exit() runs during fetch teardown.
+			// Model updates never load extensions, so even failed requests can drain naturally.
 			// https://github.com/nodejs/node/issues/56645
 			return;
 		}

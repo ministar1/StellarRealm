@@ -14,7 +14,7 @@
 
 ### Added
 
-- Added a model list update button in web settings and `sr update --models --direct [provider]` to discover chat models through provider APIs and cache them for offline use. [Model sync](docs/models.md#sync-models-directly)
+- Added a model list update button in web settings and `sr update --models --direct [provider]` to discover chat models through provider APIs, including ChatGPT subscription logins, and cache them for offline use. Web settings show new models and authentication errors separately for each provider. [Model sync](docs/models.md#sync-models-directly)
 - The web sidebar remembers projects and opens them above the existing list. Sessions can run concurrently across projects, with indicators for active work, completion and pending input. The directory picker has a configurable starting directory.
 - Restored the p2 desktop chat, project sidebar, settings and change previews as a Chinese browser frontend for the live StellarRealm session. Use `--web` at startup or `/web` within a session. The browser and terminal share the draft, model, project and session history. The bottom-right session status panel shows the terminal metrics, including output speed in `tps`, and can be collapsed.
 - The web status panel shows five-hour and weekly OpenAI subscription usage. Sign in once for usage when using the direct ChatGPT login. The composer stays in place when the panel opens and notices fade after two seconds.

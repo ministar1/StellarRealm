@@ -49,7 +49,7 @@ sr update --models --direct openai
 sr --list-models openai
 ```
 
-省略 ID 可批量同步已配置的供应商。直接同步使用供应商的 API 密钥和请求头，支持提供模型列表的 OpenAI 兼容接口、Anthropic、Google Gemini、Mistral 和 OpenRouter。通过 OpenAI Codex 登录的用户可运行 `sr update --models --direct openai-codex`。其他不支持直接同步的订阅登录仍可使用 `sr update --models`。
+省略 ID 可批量同步已配置的供应商。上面的 `openai` 命令同时支持 ChatGPT 订阅登录和 OpenAI API 密钥。通过 OpenAI Codex 登录时使用 `openai-codex`。直接同步还支持提供模型列表的 OpenAI 兼容接口、Anthropic、Google Gemini、Mistral 和 OpenRouter。其他不支持直接同步的订阅登录仍可使用 `sr update --models`。
 
 同步后在当前会话重新打开 `/model`。结果缓存在 `~/.pi/agent/models-direct.json`，已有目录和手动配置优先。供应商可能只返回模型 ID，缺少的上下文长度、价格等信息可通过 [`models.json` 的 `modelOverrides`](packages/coding-agent/docs/models.md#sync-models-directly) 补充。
 

@@ -1152,6 +1152,8 @@ textarea.input {
 }
 .model-update-status {
 	padding: var(--s3) var(--x) 0;
+	max-height: 9em;
+	overflow-y: auto;
 	font-size: var(--fs-sm);
 	color: var(--add-ink);
 	overflow-wrap: anywhere;
@@ -1159,7 +1161,7 @@ textarea.input {
 .model-update-status:empty {
 	padding: 0;
 }
-.model-update-status.error {
+.model-update-status .error {
 	color: var(--bad);
 }
 .settings-page-body {

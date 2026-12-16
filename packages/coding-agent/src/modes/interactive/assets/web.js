@@ -539,18 +539,25 @@ async function updateModels() {
 	modelUpdateButton.disabled = true;
 	modelUpdateButton.replaceChildren(el("span", "session-status working"), "正在更新…");
 	modelUpdateStatus.textContent = "";
-	modelUpdateStatus.classList.remove("error");
 	try {
-		const { updated, added, failed, unsupported } = await action("updateModels");
-		const lines = [];
-		if (updated) lines.push(added ? `已更新 ${updated} 家供应商，新增 ${added} 个模型。` : `已检查 ${updated} 家供应商，未发现新模型。`);
-		if (failed.length) lines.push(`${failed.join("、")} 更新失败，已保留原有列表。请检查网络和登录状态。`);
-		if (unsupported.length) lines.push(`${unsupported.join("、")} 暂不支持同步。`);
-		modelUpdateStatus.textContent = lines.join(" ");
-		modelUpdateStatus.classList.toggle("error", failed.length > 0 || !updated);
+		const results = await action("updateModels");
+		for (const { provider, name, status, httpStatus, added, examples } of results) {
+			if (status === "failed") {
+				const code = httpStatus ? `（HTTP ${httpStatus}）` : "";
+				const hint = httpStatus === 401
+					? `认证失败，请用 /login ${provider} 重新登录或更新 API 密钥。`
+					: httpStatus === 403 ? "请检查账号的模型列表访问权限。" : "请检查网络和登录状态。";
+				modelUpdateStatus.append(el("div", "error", `${name} 更新失败${code}，已保留原有列表。${hint}`));
+			} else if (status === "unsupported") {
+				modelUpdateStatus.append(el("div", "error", `${name} 暂不支持同步。`));
+			} else {
+				const source = status === "catalog" ? "已刷新公共目录" : "已同步";
+				const detail = added ? `新增 ${added} 个模型（${examples.join("、")}${added > examples.length ? " 等" : ""}）` : "未发现新模型";
+				modelUpdateStatus.append(el("div", "", `${name} ${source}，${detail}。`));
+			}
+		}
 	} catch (error) {
-		modelUpdateStatus.textContent = error.message;
-		modelUpdateStatus.classList.add("error");
+		modelUpdateStatus.replaceChildren(el("div", "error", error.message));
 	} finally {
 		modelUpdateButton.replaceChildren(icon("refresh"), "更新模型列表");
 		modelUpdateButton.disabled = false;

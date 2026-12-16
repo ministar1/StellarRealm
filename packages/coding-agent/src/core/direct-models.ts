@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ModelAuth, Provider } from "@earendil-works/pi-ai";
+import { THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { getOpenAICodexAccountId } from "@earendil-works/pi-ai/utils/openai-codex-account";
 import { VERSION } from "../config.ts";
 import { fetchWithRetry } from "../utils/management-http.ts";
@@ -104,13 +105,30 @@ function label(value: unknown): string | undefined {
 const NON_CHAT_MODEL =
 	/(?:^|[/:._-])(?:embeddings?|embed|rerank(?:er)?|moderation|whisper|tts|transcribe|realtime|audio|dall-e|image|imagen|video|veo|sora)(?:$|[/:._-])/iu;
 
+function thinkingLevels(item: Record<string, unknown>): ModelsJsonModel["thinkingLevelMap"] {
+	const enabled = record(item.effort).supported_levels;
+	const levels = item.supported_reasoning_levels ?? enabled;
+	if (!Array.isArray(levels) && !item.thinkingLevelMap) return undefined;
+	const supported = new Set(
+		Array.isArray(levels)
+			? levels.map((level) => (typeof level === "string" ? level : record(level).effort))
+			: Object.values(record(item.thinkingLevelMap)),
+	);
+	if (!THINKING_LEVELS.some((level) => supported.has(level))) return undefined;
+	// DeepSeek lists the enabled effort levels separately from the "none" toggle.
+	const map: ModelsJsonModel["thinkingLevelMap"] = {
+		off: Array.isArray(enabled) || supported.has("none") ? "none" : null,
+	};
+	for (const level of THINKING_LEVELS) map[level] = supported.has(level) ? level : null;
+	return map;
+}
+
 /** Allowlist data fields on both network and disk reads. In particular, never accept headers, API or URL. */
-function readModel(raw: unknown, api?: DirectModelSource["api"]): ModelsJsonModel | undefined {
+function readModel(raw: unknown, format?: "google" | "chatgpt"): ModelsJsonModel | undefined {
 	const item = record(raw);
-	const google = api === "google-generative-ai";
-	const codex = api === "openai-codex-responses";
-	if (codex && item.visibility !== undefined && item.visibility !== "list") return undefined;
-	const id = google ? label(item.name)?.replace(/^models\//u, "") : label(codex ? item.slug : item.id);
+	const google = format === "google";
+	if (format === "chatgpt" && item.visibility !== "list") return undefined;
+	const id = google ? label(item.name)?.replace(/^models\//u, "") : label(format === "chatgpt" ? item.slug : item.id);
 	if (!id || NON_CHAT_MODEL.test(id) || item.lifecycle === "retired") return undefined;
 	const methods = item.supportedGenerationMethods;
 	if (Array.isArray(methods) && !methods.includes("generateContent")) return undefined;
@@ -118,6 +136,7 @@ function readModel(raw: unknown, api?: DirectModelSource["api"]): ModelsJsonMode
 	if (capabilities.completion_chat === false || capabilities.function_calling === false) return undefined;
 	const top = record(item.top_provider);
 	const input = item.input ?? item.input_modalities ?? record(item.architecture).input_modalities;
+	const thinkingLevelMap = thinkingLevels(item);
 	return {
 		id,
 		name: label(item.display_name ?? item.displayName ?? (google ? undefined : item.name)),
@@ -130,16 +149,29 @@ function readModel(raw: unknown, api?: DirectModelSource["api"]): ModelsJsonMode
 				item.inputTokenLimit ??
 				item.max_context_length,
 		),
-		maxTokens: limit(item.maxTokens ?? top.max_completion_tokens ?? item.max_tokens ?? item.outputTokenLimit),
-		reasoning:
-			item.reasoning === true ||
-			record(capabilities.thinking).supported === true ||
-			(Array.isArray(item.supported_reasoning_levels) && item.supported_reasoning_levels.length > 0),
+		maxTokens: limit(
+			item.maxTokens ??
+				top.max_completion_tokens ??
+				item.max_output_tokens ??
+				item.max_tokens ??
+				item.outputTokenLimit,
+		),
+		reasoning: item.reasoning === true || record(capabilities.thinking).supported === true || !!thinkingLevelMap,
+		thinkingLevelMap,
 		input:
 			record(capabilities.image_input).supported === true || (Array.isArray(input) && input.includes("image"))
 				? ["text", "image"]
 				: ["text"],
 	};
+}
+
+export class ModelListRequestError extends Error {
+	readonly status: number;
+
+	constructor(status: number) {
+		super(`Model list request failed (HTTP ${status})`);
+		this.status = status;
+	}
 }
 
 export async function fetchDirectModels(
@@ -161,12 +193,19 @@ export async function fetchDirectModels(
 	const cursors = new Set<string>();
 	for (;;) {
 		const response = await fetchWithRetry(url, { headers, signal, redirect: "error" }, { attemptTimeoutMs: 5_000 });
-		if (!response.ok) throw new Error(`Model list request failed (HTTP ${response.status})`);
+		if (!response.ok) {
+			await response.body?.cancel();
+			throw new ModelListRequestError(response.status);
+		}
 		const page = record(await response.json().catch(() => undefined));
-		const items = google || source.api === "openai-codex-responses" ? page.models : page.data;
+		// /v1/models returns models[].slug for ChatGPT subscribers and data[].id for API keys.
+		const chatgpt =
+			source.api === "openai-codex-responses" || (source.providerId === "openai" && Array.isArray(page.models));
+		const format = google ? "google" : chatgpt ? "chatgpt" : undefined;
+		const items = format ? page.models : page.data;
 		if (!Array.isArray(items)) throw new Error("Invalid model list response");
 		for (const item of items) {
-			const model = readModel(item, source.api);
+			const model = readModel(item, format);
 			if (model) models.set(model.id, model);
 		}
 		if (google ? !page.nextPageToken : !page.has_more) break;
