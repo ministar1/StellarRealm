@@ -1,13 +1,10 @@
 # Slice 8: registries and `host.root` (spec)
 
-Status: **built** (2026-10-28; build review and two fix rounds by the same four reviewers,
-`/tmp/s8-build-review-*.md`, `/tmp/s8-build-rereview-*.md`). Before: ready to build (2026-10-27; D1-D3, the registry failures and S1-S3 decided by the owner; two spec reviews,
-`/tmp/s8-review{,2}-{astra,fable,opus,sol}.md`, found no remaining blocker; S3 refined after the second: with no value
-after `load`, a reader fails at once, as `self.get` of a type not served here)
+**Historical specification.** Built 2026-10-28. [Decisions](decisions.md) D1–D3 and S1–S3 cover registry failures.
+After `load`, a reader with no value fails immediately, as `self.get` does for a type the host does not serve.
 
 8 builds the extension point between plugins (registries), in-process values that change (`self.writable`), wake
-signals for failed objects (`retryOn`), and the call scope for code outside objects (`host.root`). The harness object
-is p3's base code; Chord shows it only in an example.
+signals for failed objects (`retryOn`), and the call scope for code outside objects (`host.root`). The application supplies the harness object.
 
 ## What an app can do after this slice
 
@@ -183,7 +180,7 @@ across a pure swap; older registry readers across a reload of the provider.
 
 ## 7. Tests and cost
 
-- One `describe` per mechanism: tokens and providers (two serves refused, a missing one healing), contributors
+- Tokens and providers (two serves refused, a missing one healing), contributors
   (R21's type and runtime refusals, facet and object lifetimes, one value each), the table (order by plugin, versions
   adapted, refused versions reported), `compose` (in the flush, after a commit that changed a watchable contribution,
   conflicts reported, a throw as a failure call and its heal), reading (`self.registry` in derives and `on`, `.value` at

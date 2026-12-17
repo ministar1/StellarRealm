@@ -1,10 +1,10 @@
 ---
-description: Full implementation workflow - scout gathers context, planner creates plan, worker implements
+description: Investigate, plan, then implement and verify a change
 ---
-Use the subagent tool with the chain parameter to execute this workflow:
+Use the subagent tool's `chain` parameter for "$@".
 
-1. First, use the "scout" agent to find all code relevant to: $@
-2. Then, use the "planner" agent to create an implementation plan for "$@" using the context from the previous step (use {previous} placeholder)
-3. Finally, use the "worker" agent to implement the plan from the previous step (use {previous} placeholder)
+1. scout — Locate the relevant code and constraints.
+2. planner — Plan the requested change using {previous}.
+3. worker — Implement and verify the request using {previous} as the plan.
 
-Execute this as a chain, passing output between steps via {previous}.
+Include the original request in each task and use the literal {previous} placeholder for the preceding result.

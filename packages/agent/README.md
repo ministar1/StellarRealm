@@ -4,9 +4,7 @@ Stateful agent with tool execution and event streaming. Built on `@earendil-work
 
 ## Installation
 
-```bash
-npm install @earendil-works/pi-agent-core
-```
+For this fork, [install the local packages](https://github.com/ministar1/StellarRealm#local-packages) `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai`.
 
 ## Quick Start
 
@@ -42,11 +40,7 @@ await agent.prompt("Hello!");
 
 ### AgentMessage vs LLM Message
 
-The agent works with `AgentMessage`, a flexible type that can include:
-- Standard LLM messages (`user`, `assistant`, `toolResult`)
-- Custom app-specific message types via declaration merging
-
-LLMs only understand `user`, `assistant`, and `toolResult`. The `convertToLlm` function bridges this gap by filtering and transforming messages before each LLM call.
+`AgentMessage` includes pi-ai's `Message` roles (`system`, `user`, `assistant`, `toolResult`) and any [custom message types](#custom-message-types) added by declaration merging. Before each model call, `convertToLlm` maps or filters custom messages. Preserve the system messages that carry the [prompt and tool declarations](#agent-state).
 
 ### Message Flow
 

@@ -1,14 +1,8 @@
-# Slice 3a: remote objects over one link (spec, for the owner's approval)
+# Slice 3a: remote objects over one link
 
-Status: **approved (owner, 2026-10-22)**, after Astra's and Fable's spec reviews. Guiding rule (owner): **simple, fast,
-correct**; where a choice was open, this spec takes the simplest option that is correct and cheap per hop.
-
-Slice 3 of the plan is split: **3a** (this) gets two hosts talking over one link; **3b** makes the link survive drops
-(re-holds, parking, `ref.state`, `host.hold`, `ref.retry()`, `linger`, `host.root`, `state: false`). Flow control, size
-limits, compression, relays, routing by address and IPC/WebSocket stay in slice 4; trace carriers (R5) in slice 9. The
-single source for building 3a, together with the feature map in `slices.md`, `design.md` read in full (most relevant:
-§3 links and values, §4, §5, §7, §8, §22), the decision log (R1, R4, R6, R20, Q1, Q4, W1, D11), the carry-over (L5,
-L6) and the root `AGENTS.md` style section. Builds on L1 and slices 1-2 (`da3a16e9f`).
+**Historical specification.** Approved 2026-10-22, based on `da3a16e9f`. This slice connects two hosts over one link.
+Slice 3b adds recovery, slice 4 adds transport and routing, and slice 9 adds trace carriers. See [design](design.md)
+§§3–5, §§7–8 and §22, and [decisions](decisions.md) R1, R4, R6, R20, Q1, Q4, W1 and D11.
 
 ## What an app can do after this slice
 

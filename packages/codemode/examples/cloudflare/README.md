@@ -13,8 +13,9 @@ sandbox must be a separate Worker, and which limits apply.
 
 ## Try it locally
 
-Install `@earendil-works/pi-codemode` and `wrangler` in each directory, then start both Workers in
-one process:
+Copy this example outside the repository. In the copy, initialize an npm project with `npm init -y`,
+install [the local `@earendil-works/pi-codemode` package](https://github.com/ministar1/StellarRealm#local-packages)
+and `wrangler`, then start both Workers in one process:
 
 ```sh
 npx wrangler dev -c agent/wrangler.jsonc -c sandbox/wrangler.jsonc

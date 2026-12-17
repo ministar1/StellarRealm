@@ -1,22 +1,8 @@
 # Slice 9: telemetry (spec)
 
-Status: **draft for the build** (owner, 2026-11-03: "build i18n, then slice 9 (we said we want cross host spans)";
-2026-11-04: "go ahead"). Telemetry was decided on 2026-10-18 (decisions under "## Telemetry" in `decisions.md`, from
-"Context" to "Telemetry store") and is stated in design.md §29 and §30 (cost guards). Chord v2 so far records only
-metrics (cost counters such as `chord.data.validations`, `chord.link.encodes`) and stores a persisted job run's start
-carrier (slice 6b). This slice adds the spans, events and metrics of §29, carriers across links, and Chord's telemetry
-schema, so one trace follows a call from a page through the server's relay into a worker's method, Durable's phases
-and pi-ai's model request.
-
-Read in full before writing code: this spec; `decisions.md` (the telemetry decisions of 2026-10-18, R5 in "R4 and R5,
-protocol header schema", and every later entry that touches telemetry, links, relays, workers or jobs); `design.md`
-(all of it; §22 wire, §29 telemetry and §30 cost model in particular); `slices.md` (the feature map rows for §8
-`ctx.trace`, §12 the container-width benchmark, §22 trace carriers, §29; the carry-over "Slice 9"); pi-telemetry
-(`packages/telemetry/src`: `TelemetrySpan`, `TelemetryContext`, propagation, links, metrics, typed schemas, the in-memory
-adapter, `render.ts`, the conformance tests); Chord's `src/telemetry-sqlite/`; Durable's `harness/telemetry.ts` and how
-Durable starts its spans (the model for a typed schema); pi-ai's `pi.ai.request` wrapper; Chord's `src/context`,
-`src/host` (ctx, object, attempt, root, host, routines, jobs), `src/link`, `src/remote`, `src/node/http`,
-`src/node/workers`. Root `AGENTS.md` "Chord v2 Code Style" (binding).
+**Historical specification.** Dated 2026-11-04. Slice 9 added spans, events, metrics and cross-link trace carriers
+to existing cost counters and job carriers. See [design](design.md) §§22, 29 and 30 and [decisions](decisions.md)
+on telemetry and the protocol header (R5).
 
 ## 1. Chord's telemetry schema
 
@@ -98,7 +84,7 @@ benchmark file if not done yet (check `benchmarks.md`).
 
 ## 7. Tests and examples
 
-- One test file per source file, one `describe` per mechanism; the in-memory adapter and `renderTrace` for assertions.
+- The in-memory adapter and `renderTrace` expose the trace for assertions.
 - A cross-host test: a client calls a method over a relay into a worker (memory links or the workers component), the
   method commits and calls a local object; the store-rendered trace shows client `chord.call` → server `chord.relay` →
   worker `chord.method` → `chord.commit` event, one trace id; a malformed carrier from a client gives a new root.

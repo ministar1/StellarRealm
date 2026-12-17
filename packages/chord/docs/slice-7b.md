@@ -1,16 +1,8 @@
 # Slice 7b: reload in the kernel (spec)
 
-Status: **built** (2026-10-29; the rules folded into `design.md` §21, §6, §7, §15, §17, §22, §27). Spec: owner,
-2026-10-29, the brief `slice-7b/` and its six points decided as recommended, decision "Slice 7b's open points, as
-recommended"; decisions of the build, below each section where they apply (owner, 2026-10-29). 7b builds `host.reload` and everything an object, a reference, a job and a
-registry does across it, on one host. Facets are passed in imported (tests import them statically); the bundler and
-the dev loop are slice 7c, the rollout across hosts is the app's.
-
-Read in full before writing code: this spec, the brief `slice-7b/book.md` (chapters "One Host Reloads" to "Across
-Hosts"), `dependencies/model.md` (decided; built for 7a, its 7b parts are listed in its status line), `design.md` (§5,
-§6, §9, §14, §15, §17, §21, §22, §27), `decisions.md` (the 2026-10-29 entries; R15, R16, Q10, "The seal fence", "Job runs
-belong to the object", "A native restart drains first", "Slice 8 D1"), `slices.md` (slice 7b's carry-over: every entry
-is in this spec or named as out of scope in §12).
+**Historical specification.** Built 2026-10-29. This covers `host.reload` on one host, including objects, references,
+jobs and registries. [Slice 7c](slice-7c.md) covers bundling and the development loop. Applications coordinate
+rollout across hosts. See [design](design.md) §§5–7, §15, §17, §§21–22 and §27 and the [reload brief](slice-7b/book.md).
 
 ## 1. The API
 
@@ -194,7 +186,7 @@ A pure swap is not a replacement (decision "The seal fence"): the old attempt is
 
 ## 11. Tests, examples, cost
 
-- One `describe` per mechanism: the API (serialized, before load, after close, abort before and after the commit);
+- The API (serialized, before load, after close, abort before and after the commit);
   staging (each kind of throw leaves the host unchanged; recorded declarations decide the fate); the commit (types,
   registries, per-name wakes, `installing` holds); each fate (swap, restart, end, retry, parked, a new dependency
   missing); the swap (old calls on old handles, R15 for documents and tables, the handover of references without a gap,

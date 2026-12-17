@@ -13,9 +13,7 @@ dependencies.
 
 ## Installation
 
-```bash
-npm install @earendil-works/pi-schema
-```
+For this fork, [install the local package](https://github.com/ministar1/StellarRealm#local-packages) `@earendil-works/pi-schema`.
 
 ## Usage
 

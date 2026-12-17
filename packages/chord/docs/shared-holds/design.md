@@ -226,7 +226,7 @@ failure (a provider's `failed { broken }` too) before anything is told (teardown
   counted work, as `canonicalJson` already counts.
 - Telemetry per §4. No change to `ProviderSide`, relays, the window or the wire.
 
-## 7. Tests (one file per source file, per the Chord code style)
+## 7. Tests
 
 Each changed source file gets its cases in its existing test file: `host/host`, `host/reference`,
 `host/reference-source`, `host/route`, `host/object`, `remote/path`, `remote/remote-object`, `remote/consumer`,

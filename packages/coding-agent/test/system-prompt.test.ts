@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { getDocsPath, getExamplesPath, getReadmePath } from "../src/config.ts";
 import type { Skill } from "../src/core/skills.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 import { buildSystemPrompt } from "../src/core/system-prompt.ts";
@@ -110,20 +111,23 @@ describe("buildSystemPrompt", () => {
 			expect(prompt).toContain(expected);
 		});
 
-		test("instructs models to resolve pi docs and examples under absolute base paths", () => {
+		test("provides the package documentation and example paths independently of the working directory", () => {
 			const prompt = buildSystemPrompt({
 				contextFiles: [],
 				skills: [],
-				cwd: process.cwd(),
+				cwd: "/other-project",
 			});
 
-			expect(prompt).toContain(
-				"- When reading pi docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory",
-			);
-			expect(prompt).toContain("environment variables (docs/environment-variables.md), MCP servers (docs/mcp.md)");
-			expect(prompt).toContain(
-				"Before implementing harness changes, read the relevant docs and examples in full, following related cross-references.",
-			);
+			const docs = prompt.match(/<docs>\n([\s\S]*?)\n<\/docs>/)?.[1];
+			for (const path of [
+				getReadmePath(),
+				getDocsPath(),
+				getExamplesPath(),
+				"docs/environment-variables.md",
+				"docs/mcp.md",
+			]) {
+				expect(docs).toContain(path);
+			}
 		});
 	});
 

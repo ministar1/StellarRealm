@@ -1,10 +1,11 @@
 # Model catalog
 
-`node catalog/generate.ts` (`npm run generate-models`) fetches upstream catalogs and writes the built-in model catalog:
+After editing catalog definitions, run `npm run generate:models` from the repository root (or `npm run generate-models` in `packages/ai`). The generator fetches the sources and writes:
 
 - `src/providers/data/<provider>.json`: model values, grouped by API (gitignored)
 - `src/providers/<provider>.models.ts` and `src/models.generated.ts`: typed wrappers (committed)
-- with `--json-output <dir>`: the public catalog JSON served by pi.dev
+
+To refresh only the ignored data, run `npm run hydrate:model-data` from the root. The main CI build uses the snapshot pinned in [`build:ci`](../../../package.json). The separate [catalog workflow](../../../.github/workflows/check-model-catalog.yml) checks live data and uploads the generated JSON as a workflow artifact.
 
 ## Layout
 
@@ -40,7 +41,9 @@ export default defineProvider({
 });
 ```
 
-`modelsDevModels()` keeps tool-capable chat models and maps names, input modalities, costs (including context tiers), and limits. Use its `include` and `map` options for provider-specific filtering and fields. Prefer fixing wrong upstream data in models.dev; keep local corrections small and say why they exist.
+`modelsDevModels()` keeps tool-capable chat models and maps names, input modalities, costs (including context tiers), and limits. Use its `include` and `map` options for provider-specific filtering and fields. Keep local corrections small and say why they exist.
+
+Map image generation to `ImageModel` and decision models to `ClassifierModel`. IDs must be unique within a provider and model type. For the rest of the integration, follow the [provider checklist](../../../.pi/skills/add-llm-provider.md).
 
 ## Released clients
 
@@ -52,6 +55,14 @@ If a catalog change needs new code, either keep the catalog working with old cod
 
 ## Checking changes
 
-`npm run check:model-catalog-compat` uses this repository's latest stable `vX.Y.Z` tag. It overlays the generated catalog on the model data pinned in that tag's `nix/model-catalog.json` and type-checks the tagged source with the result.
+Run from the repository root:
+
+```sh
+npm run generate:model-catalog
+npm run check:model-catalog
+npm run check:model-catalog-compat
+```
+
+These commands write JSON to `.artifacts/model-catalog`, validate it without publishing, then check compatibility with the latest stable `vX.Y.Z` tag. The last step overlays the generated catalog on the model data pinned in that tag's `nix/model-catalog.json` and type-checks the tagged source when the tag meets the minimum version.
 
 `npm run diff:model-catalog -- [provider ...]` from the repository root generates the catalog at `HEAD` and in the worktree and prints the JSON differences.

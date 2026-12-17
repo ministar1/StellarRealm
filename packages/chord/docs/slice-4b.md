@@ -1,15 +1,7 @@
 # Slice 4b: authority and housekeeping (spec)
 
-Status: **revised (2026-10-24) for flow control per origin; the owner sent it to building directly**, with reviews of
-the build by fresh reviewers. Guiding rule (owner): simple, fast, correct. The single source for building 4b, together
-with the feature map in `slices.md` (entries assigned to 4b) and its "Carry-over" section for slice 4b, `design.md` read
-in full (most relevant: §3 links, relays and keep-alive, §4 principals and revocation, §6 cycles, §19 presence, §22
-size limits and compression, §26 open points), the decision log (R2, R10, R11, Q2, Q5, R26, "Compression at the
-origin", "Relay flow control per origin", "Slice 4b: `host.activity` is a watchable", "Simplification pass after 4a")
-and the root `AGENTS.md` section "Chord v2 Code Style". Builds on slice 4a as simplified (`79a0206dc`).
-
-Points marked **proposal** are the builder's default; the owner decides them after the build (they are collected in
-the last section).
+**Historical specification.** Revised 2026-10-24 for flow control per origin, based on `79a0206dc`. The last section
+collects the proposals from the original build. See [design](design.md) §§3–4, §6, §19, §22 and §26.
 
 ## What an app can do after this slice
 

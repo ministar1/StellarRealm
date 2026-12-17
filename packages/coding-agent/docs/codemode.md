@@ -1,6 +1,6 @@
 # Codemode
 
-The `codemode` tool lets the model write a JavaScript script that calls pi's other tools and runs non-LLM models, such as decision models and image models. Only the script's output reaches the model, so a script can run calls in parallel and filter large results before the model sees them. To turn it on, see [Enable codemode](cli.md#enable-codemode).
+The CLI enables [`codemode`](cli.md#configure-codemode) by default. The model can write JavaScript to run tools in parallel, use decision and image models, and filter large results. Only the script's output reaches the model.
 
 ## Scripts
 

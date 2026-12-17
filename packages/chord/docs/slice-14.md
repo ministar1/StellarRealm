@@ -1,25 +1,9 @@
 # Slice 14: admission with a value, named live queries, lists, joins by key
 
-Status: fifth version (2026-11-15), after review rounds 1 to 4 and the decisions taken on them. **Built in parts.**
-Built (2026-11-15, committed `92e1db6ca`): parts B (named queries, `self.liveQuery`, `self.count`, the skip test and the
-probe), C for one source (`self.list`), D (column sets, `exists`, the join) and E's conditions as data, with their
-tests, examples 70, 71 and 72 and the bench; code review rounds 1 and 2 are fixed (2026-11-15). Built in a second
-part (2026-11-15, not committed): A (admission, route admission) and `deleteHostData({ plugin })`, with their tests
-and example 69. Not built yet: lists over several sources, examples 73 to 75; `slices.md`, "Carry-over", lists them
-with what the built parts left.
-p3 calls it "slice 0": the Chord changes it needs before its first slice is redone (`apps/p3/docs/decisions.md`,
-"Slice 0 changes Chord first"). The changes to `design.md` are in `slice-14-design.md`.
-
-**Read first, in full:** `design.md` (all), `admission/design.md`, `host-keyed/spec.md`, `slices.md`, the root
-`AGENTS.md` section "Chord v2 Code Style"; the source: `src/store/{query,expression,evaluate,sql,live-query,table,
-table-handle,table-changes,step,store,backend,host-data}.ts`, `src/documents/transaction.ts`, `src/host/{attempt,
-object,dependencies,parked,staging,members,reference,reference-source,route,host-data,presence}.ts`,
-`src/remote/{hold,provider,remote-object,relay,path}.ts`, `src/node/workers/workers.ts`, `src/link/{message,binary,
-text}.ts`, `src/data/failure.ts`, `src/contracts/{declare,schema,evolve}.ts`, `src/watch.ts`.
-
-**Done when** every test of §10 passes, the existing tests of `self.query` and p2's own check and suites pass
-unchanged, and every item of the acceptance list (§9) runs as its example and meets its number. An item that misses
-its number is not done.
+**Historical specification.** The first build (`92e1db6ca`, 2026-11-15) covered named queries, counts, single-source
+lists, column sets, joins and data conditions (examples 70–72). The second added admission, route admission and
+`deleteHostData({ plugin })` (example 69). The original p3 design called this “slice 0”. See [design changes](slice-14-design.md)
+and [carry-over](slices.md#carry-over) for the deferred multi-source lists and examples 73–75.
 
 ## 1. What it builds
 
@@ -700,7 +684,7 @@ Outside the list: the transcript (Durable's entries: the same tiling by entry id
 only the tail live; it depends on Durable's windowed view, `slices.md` "Any slice"), and search and filtering as
 you type (the search plugin's method, its hits filtered with `sessions.visibleAmong` read by `page`).
 
-## 10. Tests (one file per source file, one `describe` per mechanism; cost guards through the in-memory telemetry adapter)
+## 10. Tests (cost guards through the in-memory telemetry adapter)
 
 **`contracts`**: `queries(...)` in a remote contract refused, re-exposed refused; a contract without `queries`
 keeps its fingerprint, a query's argument schema is in it, `admission` is not; a listed query without a builder, a

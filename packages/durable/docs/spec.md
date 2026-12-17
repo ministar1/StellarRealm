@@ -15,6 +15,7 @@ import type {
   Message,
   Models,
   ModelThinkingLevel,
+  SystemMessage,
   TextContent,
   Tool,
   ToolCall,
@@ -29,9 +30,8 @@ type JsonObject = { [key: string]: JsonValue };
 type TaskOutcomeError = { message: string; detail?: JsonValue };
 ```
 
-Durable targets the transcript `SystemMessage` contract from pi-ai PR
-[#9548](https://github.com/earendil-works/pi/pull/9548). `Message` includes that
-type once the PR lands.
+The pi-ai [`Message` union](../../ai/src/types.ts) includes `SystemMessage`.
+See [section 7.4](#74-system-prompt-and-dynamic-tools) for prompt and tool replay.
 
 The core rule is:
 
@@ -4772,7 +4772,7 @@ is not a lock against `bash` or other processes.
 Durable has no durable prompt sections. The conversation's resolved agent produces
 the desired sections for each request; the transcript's `pi.system` entries are
 the only durable record of what the model saw. Durable stores prompt and tool
-changes directly as PR #9548 `SystemMessage` values at their transcript
+changes directly as `SystemMessage` values at their transcript
 positions, always with empty `content`:
 
 ```ts
@@ -4866,7 +4866,7 @@ shown section with `null`, and the second re-adds every desired section in
 desired order. This makes order-only changes and deletion/re-addition between
 requests replay exactly; merely restating equal values is insufficient.
 
-A PR #9548 `SystemMessage` is always a patch, not a reset: it cannot remove
+Each later `SystemMessage` patches the replayed state. It cannot remove
 previous `content` or restore section order merely by restating current values.
 Therefore, when a head removes the previous request-visible baseline, which is
 the case when the active context has a head marker and no `pi.system` entry

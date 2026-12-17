@@ -9,11 +9,9 @@ stats:
   - 0 | changes to the SQLite schema
   - 4 | reasons parked work wakes: time, expired, signal, tasks
 note: |
-  Draft for review, not built. Follows `spec.md` in the same directory (cited as §n), which records the owner's
-  decisions of 2026-11-09, the review by gpt-6-astra, gpt-6.1-sol and claude-opus-5-5, and extends
-  `packages/durable/docs/spec.md` (cited as spec §n). Schemas use `@earendil-works/pi-schema`. How plugins compose
-  hooks into policies (approvals, quotas, ordering) is the host's design, not Durable's; the last chapter says where
-  that line runs.
+  This book explains the historical proposal in `suspendable/spec.md` (cited as §n).
+  For current behavior, see `packages/durable/docs/spec.md` (cited as spec §n).
+  The p2 example uses the retired prototype at commit `860f74cc3`.
 colophon: Waiting for the World · fifth revision · 2026-11-09 · based on suspendable/spec.md and pi-durable spec.md
 ---
 
@@ -28,7 +26,7 @@ What Ana's team wants is simple to say. While the build runs, nothing should run
 minutes, no alarm except at a deadline. When the webhook arrives, the call continues where it left off and the model
 gets the result. If the process dies in between, the wait is not lost, and the build is not started twice.
 
-pi-durable cannot do that today. A tool is one in-memory function, so the only way for `run_ci` to get the webhook is
+Before suspendable work, a tool was one in-memory function. The only way for `run_ci` to get the webhook was
 to await it inside that function. This book shows why that fails, and then builds the solution one concept at a
 time: signals, sleeps that wait for signals, tools that park, waits on children, waiting for a subagent, and gates
 before a tool runs.
@@ -834,9 +832,8 @@ key.
 
 A host decides whether its process must stay up from `wake()`, not from the task graph: a Session whose work is all
 parked is not active. It arms its recovery wakeup before calling `signal()`, as before `submit()`. A host whose process
-exits when idle, as p2's worker does, hands its next `at` to something durable before it exits, because `onWake` runs
-after the commit and nothing waits for it. p2 counts every graph node as work today (`apps/p2/plugins/status/worker.ts`)
-and must switch to `wake()`; its transcript and activity views must learn the new slot statuses.
+exits when idle hands its next `at` to something durable before it exits, because `onWake` runs
+after the commit and nothing waits for it.
 
 # Where Durable Stops {#hosts lede="What this design leaves to the host's harness, and the one rule for wrappers."}
 
@@ -844,7 +841,7 @@ Durable provides the primitives: sleeps on signals, `policy: "any"`, tools that 
 `readSignal()`, the rerun of the call phase on wakes and registry changes, `afterTool` on every result, tasks returned
 from hooks. How a host composes its plugins' hooks on top (which run first, observers that cannot modify, several gates
 merged into one answer, argument changes before approvals, a quota taken only after every approval passed) is the
-host's harness design. p2 and p3 build that from extension order and these primitives. A third-party task that wants
+host's harness design. A third-party task that wants
 gates of its own declares a hook whose result may ask to block or sleep, and commits the sleep itself.
 
 Wrappers keep decorating how a tool runs: a command prefix, a timeout. They never park. The Harness hands each wrapper

@@ -1,13 +1,7 @@
 # Slice 6b: Durable and jobs on the store (spec)
 
-Status: **built** (2026-10-28, pi `14b4c56e5`: one build, a build review and two fix rounds by the four spec reviewers;
-reopen, the one-entry commit's mean and the resume watch's CPU accepted by the owner). Was: ready to build (2026-10-27).
-
-The single source for building 6b, together with `design.md` read in full; the decision log `decisions.md` (later
-entries win), in particular "The store", S1, S2, S4, S10, S11, S13, S15, W1, W12, "Slice 6 first decisions", "Durable's
-synchronous observers", "Text is plain UTF-8", "Failures are watch calls", the "One vocabulary" entries, "The performance
-and memory bar", and every "Slice 6b" entry; `slice-6a.md` (what 6a built); the feature map and the carry-over of
-`slices.md` (6b); the root `AGENTS.md` "Chord v2 Code Style".
+**Historical specification.** Built 2026-10-28 (`14b4c56e5`). See [design](design.md) §§10, 15 and 24, the
+[slice 6a record](slice-6a.md) and [decisions](decisions.md) on synchronous observers and slice 6b.
 
 6b puts Durable on the store (`StoreStorage`), follows Durable's views as Chord sources (`self.follow`), persists jobs,
 and extends the applier to every write kind. A worker then has one store: Chord's objects and Durable's Session commit

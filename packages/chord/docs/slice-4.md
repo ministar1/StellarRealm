@@ -1,10 +1,7 @@
 # Slice 4: the topology (draft: scope, structural changes, races)
 
-Status: **overview** (owner, 2026-10-23: slice 4 is split into 4a and 4b). The 4a spec proper is `slice-4a.md`, which
-wins where the two differ; 4b is sketched at the end of this file. Reads with `design.md` (§3 hosts, links, routes, flow control; §4 principals and
-revocation; §6 cycles; §7; §19 presence; §22 wire), the decision log (R1, R2, Q1-Q5, Q13, R20, "Flow control: an
-ack-clocked window", "One pending queue for slow consumers of state", "Compression at the origin", "Wire protocol"),
-the carry-over (L6, L7) and slices 3a/3b. Builds on `9066b343c`.
+**Historical specification.** This 2026-10-23 draft split the work into [4a](slice-4a.md) and [4b](slice-4b.md), which
+revised the relay and flow control proposals. See [design](design.md) §§3–4, §§6–7, §19 and §22.
 
 ## The split
 

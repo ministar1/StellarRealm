@@ -45,7 +45,8 @@ contents and output travel as raw payload bytes.
 ## Cancellation
 
 A cancel names one request. The daemon registers each request before running it, so a cancel sent right after its
-request is never lost. `exec`, `pty` and `process` kill the command's process group and finish with `aborted`; `{ mode: "kill" }` kills
+request is never lost. `exec`, `pty` and `process` stop the command and finish with `aborted`. On Unix cleanup
+targets every process group in the command's session. `{ mode: "kill" }` kills
 without aborting, so the command finishes with the killed process's status, as `cleanup()` does. `scanLines` stops
 between chunks and `listFiles` between entries, with `aborted`. `watch` stops and finishes with `{}`. Other operations
 are short and finish normally.
@@ -61,7 +62,7 @@ command as a full pipe would.
 
 ## Liveness
 
-Each side sends `ping` every 5 seconds. The daemon kills every process group it started and exits after 30 seconds
+Each side sends `ping` every 5 seconds. The daemon stops active commands and exits after 30 seconds
 without receiving any bytes, when stdin ends, or on `SIGTERM`, `SIGINT` or `SIGHUP`. A dropped connection or a
 stopped daemon therefore stops remote commands. On Windows, a terminated daemon cannot clean up: a job object kills
 each command's own process, but not processes that one started, except for `process` programs, whose own job object
@@ -155,11 +156,10 @@ build) from the prompt; background jobs are not reported. It fails with `EBADF` 
 
 `process { argv, cwd, env, inheritEnv }` runs a program with plain pipes for stdin, stdout and stderr (feature
 `process`), for programs that speak a protocol on stdin and stdout, such as MCP servers. `argv` is required and runs
-directly, without a shell, resolved and started as an `exec` argv command is (its own process group, the same
-environment rules), and on Windows also in a job object of its own. When the program exits, whatever it started in its
-process group (on Windows, its job object) is killed: a wrapper such as `npx` that exits does not leave the server it
-started running. On Unix, a process that moved to a process group or session of its own (`setpgid`, `setsid`) has left
-the group and keeps running. On Windows, the program runs before the daemon assigns it to its job objects: a child it
+directly, without a shell, using the same resolution and environment rules as an `exec` argv command.
+When the program exits, the daemon kills remaining processes in its Unix session or Windows job object.
+On Unix this includes descendants in separate process groups (`setpgid`). A process that starts a new session
+(`setsid`) leaves that cleanup scope. On Windows, the program runs before the daemon assigns it to its job objects. A child it
 starts in that moment stays outside them and keeps running; children started later cannot leave the job. Once the
 program runs, an event `{ kind: "started", pid }` comes first; then `{ kind: "output", stream }` events carry raw bytes
 of `stdout` or `stderr` as payload (not decoded, not translated). Output waits while more than 4 MiB of output is

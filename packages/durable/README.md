@@ -2,7 +2,7 @@
 
 > **Experimental.** The API changes without notice between releases.
 
-A durable agent harness. Conversations, model turns, tool calls, and your own state are committed to storage before anything is shown. If the process dies mid-turn, reopening the storage picks the work up where it stopped; a model request it died during counts as a failed attempt and is retried, so a request that keeps killing the process ends (see [Persist and Resume](#persist-and-resume)).
+A durable agent harness. [Resume](#persist-and-resume) conversations, tool calls, and tasks from stored checkpoints after a crash. [Streaming progress](#watching-a-conversation) can appear before storage catches up, with a default one-second persistence window.
 
 Built on [`@earendil-works/pi-ai`](../ai/README.md) for model access and `@earendil-works/chord` for document state.
 
@@ -24,7 +24,6 @@ Built on [`@earendil-works/pi-ai`](../ai/README.md) for model access and `@earen
 - [Busy Conversations](#busy-conversations)
 - [Reset and Handoff](#reset-and-handoff)
 - [Compaction](#compaction)
-- [Agent Events (Experimental)](#agent-events-experimental)
 - [Hooks](#hooks)
 - [More Conversations and Forks](#more-conversations-and-forks)
 - [Abort and Subagents](#abort-and-subagents)
@@ -39,9 +38,7 @@ Built on [`@earendil-works/pi-ai`](../ai/README.md) for model access and `@earen
 
 ## Installation
 
-```bash
-npm install @earendil-works/pi-durable @earendil-works/pi-ai @earendil-works/chord
-```
+For this fork, [install the local packages](https://github.com/ministar1/StellarRealm#local-packages) `@earendil-works/pi-durable`, `@earendil-works/pi-ai`, and `@earendil-works/chord`.
 
 ## Quick Start
 
@@ -91,7 +88,7 @@ Every async call takes a Chord `Context`, which carries cancellation and its cur
 
 ## Concepts
 
-- **Harness**: one open storage plus the machinery that runs agents on it. All changes go through one line of atomic commits, and nothing is shown before its commit is stored.
+- **Harness**: one open storage and the machinery that runs agents on it. Changes publish in commit order. Watches can see [deferred commits](#your-own-state) before storage does.
 - **Conversation**: a transcript. `root()` creates the root conversation on first use; you can create more and fork them. A `Conversation` handle holds no state; compare handles by `id`.
 - **Entry**: one immutable transcript record, such as a user message (`pi.user`), a model response (`pi.assistant`), a tool result (`pi.tool-result`), a system prompt change (`pi.system`), a reset (`pi.reset`), or your own kind. The model sees the entries from the newest reset onward.
 - **Commit**: an atomic write. `conversation.commit((tx) => ...)` can append entries, edit documents, and create tasks together; either all of it is stored or none of it.
@@ -425,7 +422,7 @@ const runCi = defineTool<typeof CiParameters, JsonValue, { buildId: string }>({
 
 - **Crashes:** a crash before the park is stored reruns a replay-safe `execute()`, which is why the idempotency key is memoized first. A restart while the call is parked runs no tool code, also for a tool that is not replay-safe, and keeps its nested calls and children.
 - **`cancel`:** runs when a parked call, or a woken one cut off before it parked again, is aborted, and before a woken replay-unsafe run ends `interrupted`. It also runs in the run itself when an abort mark refuses its park, with that park's checkpoint, which was never stored. In it, `api.wake` is `undefined`, `api.checkpoint` is the last park's, and it cannot start nested calls or tasks. It does not run for a first run cut off before it parked: find that work by the idempotency key.
-- **Parallel children:** `api.executeTool(name, args, context, { key, wait: false })` starts a nested call and returns `{ taskId, result(context) }` at once; park with `{ wait: { on: [taskId, ...], policy: "any" } }` and read `api.wake.ended`. `api.createTask(task, input, { ownership, key })` finds the same task again by key. After a wake, nested calls and child tasks need explicit keys, since positions may mean other calls. Awaiting `executeTool()` normally keeps the caller's process even while the nested call is parked.
+- **Parallel children:** `api.executeTool(name, args, context, { key, wait: false })` starts a nested call and returns `{ taskId, result(context) }` at once. Park with `{ kind: "wait", on: [taskId], policy: "any" }`. When `api.wake?.reason === "tasks"`, read `api.wake.ended`. After a wake, use explicit keys for nested calls and `api.createTask(task, input, { ownership, key })` so the same work can be found even if call order changes. Awaiting `executeTool()` normally keeps the caller's process even while the nested call is parked.
 - **Subagents:** submit to the child with `notify: { taskId: api.taskId, key: "answered" }` and park on `SubmissionSettled.key("answered")`; the child's settled record is the signal's value.
 - **Slots and results:** a parked call's `pi.live` slot is `sleeping` or `waiting`, without output; details and diagnostics carry over to the next run. `durationMs` is the whole span from the call's start, parks included. A park that breaks a rule (both `sleep` and `wait`, a used key, a task the call does not own) ends the call with an `invalid_park` error result. Wrappers never park: they return their base's park unchanged.
 
@@ -1145,7 +1142,7 @@ Examples that call OpenAI need `OPENAI_API_KEY`; most use the faux provider othe
 
 ## Design Documents
 
-- [`docs/spec.md`](https://github.com/earendil-works/pi/blob/main/packages/durable/docs/spec.md): the normative specification
+Use the [Durable specification](https://github.com/ministar1/StellarRealm/blob/main/packages/durable/docs/spec.md) for current guarantees. The group commit and suspendable work proposals record earlier designs.
 
 Benchmarks: `npm run bench:storage`, `npm run bench:storage:memory`, `npm run bench:tool-output`, and `npm run bench:nested-tools`.
 

@@ -1,56 +1,27 @@
 ---
 name: add-llm-provider
-description: Checklist for adding a new LLM provider to packages/ai. Covers core types, provider implementation, lazy registration, model generation, the full test matrix, coding-agent wiring, and docs.
+description: Add a built-in LLM provider across pi-ai, the model catalog and coding-agent.
 ---
 
-# Adding a New LLM Provider (packages/ai)
+# Add a built-in provider
 
-A new provider touches multiple files. Work through these steps in order.
+For an extension, follow the [custom provider guide](../../packages/coding-agent/docs/custom-provider.md). For built-in support, start in `packages/ai`. Use [DeepSeek](../../packages/ai/src/providers/deepseek.ts) as an example of reusing an API.
 
-## 1. Core Types (`packages/ai/src/types.ts`)
+## Catalog and registration
 
-- Add the provider name to the `KnownProvider` union.
-- Only for a new API: add the API identifier to `KnownApi` (e.g. `"bedrock-converse-stream"`) and its options type to `ApiOptionsMap`.
+- Add the ID to `KnownProvider` in `src/types.ts`. Define the provider in `catalog/providers/<id>.ts` and register it in `catalog/providers/index.ts`. Follow the [catalog guide](../../packages/ai/catalog/README.md) for build order and compatibility.
+- Map chat, image and classifier models to their respective types. IDs are unique within each provider and model type. Keep provider-specific limits, pricing and compatibility fixes in the provider definition.
+- Run `npm run generate-models` from `packages/ai`. Commit the typed wrappers, including `src/providers/<id>.models.ts` and `src/models.generated.ts`. The data in `src/providers/data/` stays local.
+- In `src/providers/<id>.ts`, use `createProvider` with the generated models and lazy API wrapper. Register the factory in `src/providers/all.ts`. Use `envApiKeyAuth`, ambient credentials or `lazyOAuth` as applicable. Keep `getEnvApiKey` in `src/env-api-keys.ts` consistent.
 
-## 2. API Implementation (`packages/ai/src/api/`, only for a new API)
+## Only for a new API
 
-Most providers reuse an existing API such as `openai-completions`; skip this step then.
+Add its ID and options to `KnownApi` and `ApiOptionsMap`. Implement `stream` and `streamSimple` in `src/api/<api-id>.ts` with options extending `StreamOptions`. Use `getInitialSystemMessage`, `getCurrentTools` and `resolveTranscript` for the transcript. Follow `AssistantMessageEvent` for streaming, usage and termination.
 
-- `src/api/<api-id>.ts` exports exactly `stream` and `streamSimple`, plus an options interface extending `StreamOptions`.
-- Convert messages and tools to the provider format. Read the prompt and tools from the transcript with `getInitialSystemMessage()`, `getCurrentTools()`, and `resolveTranscript()`.
-- Parse responses into standardized events (`text`, `tool_call`, `thinking`, `usage`, `stop`).
-- Add a lazy wrapper `src/api/<api-id>.lazy.ts` (`<name>Api()` via `lazyApi()`) so providers can reference the implementation without importing its SDK.
-- Register the lazy wrapper in the builtin API list in `src/compat.ts`.
-- Add `export type` re-exports in `src/index.ts` for option types that should be available from the root entry. The `./api/*` subpath export in `package.json` already covers the new module.
+Expose a lazy wrapper in `src/api/<api-id>.lazy.ts` so importing the provider does not load its SDK. Register it in `src/compat.ts` and re-export public option types in `src/index.ts`.
 
-## 3. Model Catalog (`packages/ai/catalog/providers/<id>.ts`)
+## CLI and verification
 
-- Add a provider definition with `defineProvider()` and register it in `catalog/providers/index.ts`. Read `packages/ai/catalog/README.md` first.
-- For a models.dev provider, use `modelsDevModels()`; set compat defaults per API in `compat` and provider-specific behavior in `finalize`.
-- Regenerate with `npm run generate-models` in `packages/ai`. This writes the stable catalog wrapper `src/providers/<id>.models.ts` (exporting `<ID>_MODELS`) that the provider factory imports, and updates `src/models.generated.ts`.
+In `packages/coding-agent`, check `defaultModelPerProvider` in `src/core/model-resolver.ts`, help in `src/cli/args.ts` and setup in [providers.md](../../packages/coding-agent/docs/providers.md). Document the auth key, environment variables and options in the relevant provider tables and record user-visible changes in the affected changelogs.
 
-## 4. Provider Factory and Auth (`packages/ai/src/providers/`)
-
-- Create `src/providers/<id>.ts` exporting `<id>Provider()`, which calls `createProvider({ id, name, baseUrl, auth, models, api })`. `name` is the display name shown by `/login` and related UI. See `deepseek.ts` for a minimal example.
-- Auth: `envApiKeyAuth()` for standard API keys, a custom `ApiKeyAuth` for ambient credentials (AWS profiles, ADC), `lazyOAuth()` where an OAuth flow exists.
-- Pass the lazy API wrapper (e.g. `openAICompletionsApi()`) as `api`; do not statically import API implementation modules.
-- Register the factory in `src/providers/all.ts`.
-- Add the env var to `src/env-api-keys.ts` so the compat `getEnvApiKey()` finds it.
-
-## 5. Tests (`packages/ai/test/`)
-
-- Always add the provider to `stream.test.ts` with at least one representative model, even if it reuses an existing API impl such as `openai-completions`.
-- Add the provider to the broader matrix where applicable: `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`.
-- For `cross-provider-handoff.test.ts`, add at least one provider/model pair. If the provider exposes multiple model families (e.g. GPT and Claude), add at least one pair per family.
-- For non-standard auth, create a utility (e.g. `bedrock-utils.ts`) with credential detection.
-
-## 6. Coding Agent (`packages/coding-agent/`)
-
-- `src/core/model-resolver.ts`: add default model ID to `defaultModelPerProvider`.
-- `src/cli/args.ts`: add env var documentation.
-- `docs/providers.md`: add setup instructions, env var, and `auth.json` key.
-
-## 7. Documentation
-
-- `packages/ai/README.md`: add to providers table, document options/auth, add env vars.
-- `packages/ai/CHANGELOG.md`: add entry under `## [Unreleased]`.
+Follow [AGENTS.md](../../AGENTS.md) for checks and test scope. Use the existing provider, streaming and cross-provider handoff suites with representative models. For a new API also check cancellation, usage, context limits, Unicode, empty messages and tool/image results. Report which live checks lacked credentials.

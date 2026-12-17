@@ -1,7 +1,9 @@
-# Chord v2: the slice plan
+# Chord v2: feature map and implementation history
 
-Status: approved (owner, 2026-10-22); kept current. `design.md` states the rules; this file says which slice builds
-what, and (section "Carry-over") what a slice deferred to a later one.
+Search the [feature map](#feature-map) for a mechanism or API. The first column names the corresponding
+[design](design.md) section. The last column identifies the historical `slice-*.md` specification.
+Use the [module READMEs](../src/) and [examples](../test/examples/) to check the current implementation.
+The [carry-over notes](#carry-over) record earlier limits and deferred work.
 
 ## Why slices
 
@@ -9,19 +11,6 @@ Building bottom-up made each layer guess the needs of callers that did not exist
 (nodes, sinks, deliveries, publications) that nobody could follow, and was deleted. A **slice** is the thinnest
 end-to-end path through every layer a feature needs, so every API has a real caller from the first line. Later slices
 extend earlier code; reworking it when a real need appears is expected, guessing ahead is not.
-
-Per slice (owner, 2026-10-22): a one-page spec written by this session (`slice-N.md`, including the carry-over
-entries it takes), the owner's approval, a build by a fresh Opus 5.5 subagent, reviews of the uncommitted code by this
-session and by the reviewers Astra and Fable (`v2-review-astra`, `v2-review-fable`), fixes by the builder, the owner's
-review of the uncommitted diff, commit. Deferred work goes into the section "Carry-over" below, under the slice
-that must do it, in the same change (owner, 2026-10-22; moved here from `carry-over.md` on 2026-10-24). Every slice that touches a hot path (links, the store, relays) also adds a light benchmark script
-(`packages/chord/test/bench/`, run by hand) for timing, memory and wire size of realistic payloads, with results
-in `benchmarks.md` (owner, 2026-10-22). Every slice adds one or more runnable
-examples (`packages/chord/test/examples/NN-topic.ts`, numbered across slices, in the format of Durable's
-`test/examples/`), each on one topic: for the owner to run and dig around in, and as references for Chord's users
-(owner, 2026-10-22). Implementers and reviewers read
-the slice spec, the feature map below and the whole of `design.md` in full, and check the work against all three; a
-slice spec's section citations are for orientation, not a reading limit (owner, 2026-10-22).
 
 ## What exists
 
@@ -157,7 +146,7 @@ telemetry last, since it instruments the app kit too; 2026-11-01: the plugin mod
 | 5 | **Routines and jobs** | `self.routines`, `self.job` |
 | 6a | **The store** | the store (backends, tables, queries, writes, commit queue, outbox, documents engine, migrations, export), persisted documents, `self.table`, keyed watches and retirement |
 | 6b | **Durable and jobs on the store** | persisted jobs, Durable's `StoreStorage`, the Chord source over Durable's views (`self.follow`) |
-| 8 | **Registries and `host.root`** | registries, `self.writable`, `retryOn`, Durable's `registryReader`, `host.root` (`chord(fn, context)` and the harness object are p3's base code) |
+| 8 | **Registries and `host.root`** | registries, `self.writable`, `retryOn`, Durable's `registryReader`, `host.root` (the app supplies its harness object) |
 | 7a | **The dependency model** | requests that outlive providers, parked attempts without timers, wakes, the publication gate, getters, registries as dependencies, `parked_long` (`slice-7a.md`, `dependencies/model.md`) |
 | 7b | **Reload in the kernel** | `host.reload`: staging, commit, rollback; restarts (swaps until 2026-11-05), removal and re-serving; holds and `accepts` across a reload; jobs and registries across a reload; per-name wakes (`slice-7b/` brief) |
 | 7c | **Plugins** | `chord/plugins` (discovery, `buildFacet`, `evaluateFacet`, `pluginFile`, `installDependencies`, the watcher, `rollout`, `mapStack`; no dev/prod split; the kernel's `load`/`reload` per plugin; `slice-7c.md`) |
@@ -169,14 +158,9 @@ telemetry last, since it instruments the app kit too; 2026-11-01: the plugin mod
 | 14 | **Admission, named live queries, lists, joins by key** | admission with a typed value, route admission, named queries read live by any object on the store's host with a skip test and a keyed probe, counts, lists, column sets with `exists` and a one-to-one join, conditions as data (`slice-14.md`; built in parts, see "What exists" and "Carry-over") |
 | 15 | **Grantable members and flags, denials with a message, the commit index, stale holders, lazy queries** | variants replaced by grantable members and flags, `deny(reason, message?)`, an index of open reads by equality and kept keys for the commit step, holders never left live and stale after a stall, a reference's named queries built on first use (`slice-15.md`) |
 
-The playground (`apps/chord-playground`) moves to the new code once slice 4 exists. Round-3 cuts (C3-C16) and
-carry-over entries are decided in the slice that first needs them.
-
 ## Feature map
 
-Every feature of `design.md`, by section, assigned to the slice that builds it. A slice's spec covers every entry
-assigned to it; **implementers and reviewers check the slice spec, this map and the whole design** (owner, 2026-10-22). A feature missing here is a planning bug: add it before the slice that needs it. "Doc" means a documented
-pattern, no code. Decided cuts are noted where they apply.
+“Doc” indicates a documented usage pattern.
 
 | § | Feature | Slice |
 | --- | --- | --- |
@@ -274,23 +258,15 @@ pattern, no code. Decided cuts are noted where they apply.
 | 23 | HTTP (routes, wraps, responses as descriptions, request bodies, plugin sockets), workers; channels and chunked transfers stay owner patterns until a second user | 10 |
 | 23 | the app kit: `startServer`, `startWorker`, start-data objects, deny by default, sign-ins (`SignIns`), owner link and token file, device pairing, files (with chunked transfers), export and import per address, plugin roots and "apply changes", optional users, invite and ephemeral-login plugins | 13 |
 | 23 | web and TUI: base bundles, registered plugin scripts and the combined file, `WebScripts`/`TuiScripts`, `startPage` with the connection loop and in-place reloads, React bindings, the sandboxed terminal (launcher, sandbox, `TuiScope`), themes (`Themes`, `ThemeChoice`, CSS variables, terminal colours), CSS modules | 11 |
-| 24 | Durable integration: `chord(fn, context)` (Q6), a `RegistryReader` over composed registries; the harness object and its model and env registries are p3's (base code, owner, 2026-10-27) | 8 (Chord parts), p3 |
+| 24 | Durable integration: `chord(fn, context)` (Q6), a `RegistryReader` over composed registries. The application supplies the harness object and its model and environment registries. | 8 (Chord parts) |
 | 24 | `StoreStorage` | 6b |
 | 27 | versions table: contracts (L1 done), registries 8, documents 6, jobs 5, link protocol 3a | as listed |
 | 29 | telemetry spans, events, metrics, carriers | 9 (cost counters: every slice) |
 | 30 | cost guards per hop | every slice |
 
-## Size
-
-About 9-10k source lines in total, as estimated for the layers (owner: fine, on the order of Durable).
-
 ## Carry-over
 
-Obligations a slice deliberately left to a later one, under the slice that must do them, with where they came from.
-Rules (owner, 2026-10-22): whoever defers something (this session, a subagent, a reviewer) adds it here in the same
-change; a slice's spec includes every entry of its section, and its build and review check them off; a done entry is
-deleted (the slice's spec and code are the record). Moved here from `carry-over.md` (owner, 2026-10-24).
-
+These notes describe the state at the time of each slice. Verify unresolved items against today's code before acting.
 
 ### Host-keyed data (decision "Documents and table rows can belong to a host"; spec `host-keyed/spec.md` §9)
 
@@ -393,8 +369,6 @@ deleted (the slice's spec and code are the record). Moved here from `carry-over.
 - **A call an exited worker made that the server relayed** to another host is cancelled there when the cancel
   arrives: its transaction on that host may commit after the server published the exit. Waiting for it needs the
   other host's answer; build it when a case reports through a relay.
-- **p2 keeps its hand-written generation checks** (its principal's `generation`, the checks in its report methods)
-  until it is ported: it passes `store` to `createWorkers` now, so they are redundant, not wrong.
 - **`useLive`'s snapshot** (the reference's `granted`, so two `live` states with different grants differ to React) is
   tested through the page (a grant change while mounted), not with a forced coalesced render.
 
@@ -405,8 +379,7 @@ deleted (the slice's spec and code are the record). Moved here from `carry-over.
 
 - **Content-compared plugin marks:** a plugin's `dirty` mark stays latched until the plugin is applied (a rewrite with
   the same bytes, or a change and its revert, dirties it); compare a plugin's files with the bytes its last applied
-  build read (`BuiltFacet.inputs` already holds their hashes), as `base` now does. (p3 step 0a,
-  `apps/p3/docs/step-0a/book.md`.)
+  build read (`BuiltFacet.inputs` already holds their hashes), as `base` now does.
 
 ### Slice 14: what its two parts left (spec `slice-14.md`; the builds' reports, 2026-11-15)
 
@@ -431,9 +404,8 @@ Left by the second part (admission, route admission, `deleteHostData({ plugin })
   wake a waiting attempt. Tested through the dependency check, not by an admission test of its own.
 - **`AdmitSelf` has no type parameter** (the spec writes `AdmitSelf<P>`): nothing of it depends on the principal
   type.
-- **Two persons cannot widen a read by params** (§10 test 13) is still not written: it wants the worked example's
-  `PersonAccess` (the condition from the admission's sources), which is p3's.
-- Bump `PROTOCOL_VERSION` for `denied` with p3's first release. Done: it is 2 since slice 15.
+- **Two persons cannot widen a read by params** (§10 test 13) depended on the retired p3 example's `PersonAccess`.
+- Slice 15 bumped `PROTOCOL_VERSION` to 2 for `denied`.
 
 Left by the first part itself:
 
@@ -506,20 +478,15 @@ Left by the first part itself:
 - **Small examples** (owner, 2026-10-30: the 7c examples are complete but complex): once HTTP, workers, web and TUI
   exist, a pass of small, easy-to-read examples, each showing one thing a plugin author or app does.
 
-### When v2 goes upstream
+### Shared helpers
 
-- `mapShared` lives in `src/state/derive.ts` and moves into Delta. (L2 decisions.)
-- `withLinkedAbortSignal` lives in `src/host/ctx.ts` and moves next to `withAbortSignal` in `src/context` (pi
-  first): a call's context linked to long-lived abort signals until the call settles, instead of `AbortSignal.any`,
-  which keeps cleanup entries per call while its sources live before Node 24.16.0 (nodejs/node#62367). (Slice 4a.)
+- `mapShared` lives in `src/state/derive.ts` (L2 decisions).
+- `withLinkedAbortSignal` in `src/host/ctx.ts` links a call's context to long-lived abort signals until the call
+  settles. Before Node 24.16.0, `AbortSignal.any` retained a cleanup entry per call while its sources lived
+  (nodejs/node#62367, slice 4a).
 
 ### The sync layer (not a slice; when Radius sync is built)
 
 - Upload, acknowledgement and `store.outbox.trim`, epochs, pull-back, the split (S5, S7); a store opened with an
   outbox (decision "The outbox is optional, internal and versioned") starts its sync from an archive.
 - Snapshot reads for large exports on a second SQLite connection (S4), if exports get large.
-
-### Outside the slices
-
-- The playground's runtime tests fail on a stale `node_modules` copy of chord 1.3.0; relink with
-  `npm install --ignore-scripts` when the playground is used again. (Frozen-kernel move.)

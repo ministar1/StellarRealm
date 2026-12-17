@@ -1,18 +1,8 @@
 # Slice 6a: the store (spec)
 
-Status: **built** (2026-10-27: four build-review rounds and six fix rounds; later rules are in the decision log's
-2026-10-27 entries and `design.md`, which win over this spec). Was: **ready to build** (2026-10-27; the second spec review decided by its majority, section 15), written by the redesign session after
-the first spec review (`/tmp/s6a-review-{astra,fable,opus,sol}.md`) and the owner's decisions of 2026-10-26 and
-2026-10-27, including the general-model discussion (facets, attempts, the seal fence, keyed members). Guiding rules
-(owner): simple, fast, correct; Chord and Durable aligned as much as possible.
-
-The single source for building 6a, together with: `design.md` read in full; the store book `store/book.md`; the
-decision log `packages/chord/docs/decisions.md` (later entries win; superseded parts are marked), in particular "The
-store", S1-S17, W1-W14, P2, P3, "Flat columns", "Query runner", "Index definitions are recorded", R8, R12-R15, D9, D10,
-"Slice 6 first decisions", "One retirement mechanism", "Text is plain UTF-8, in code point order", and every entry of
-2026-10-26 and 2026-10-27 from "The host's store and how it is opened" to "Slice 6a small items"; the feature map and
-the carry-over of `slices.md` (slice 6a); the root `AGENTS.md` section "Chord v2 Code Style". Builds on slice 5
-(`4a5b45c45`), the adaptation to the shared `watch.ts` (`cc2d61f53`) and pi `8025c414d` (`runCounted`).
+**Historical specification.** Built 2026-10-27 on slice 5 (`4a5b45c45`), shared `watch.ts` (`cc2d61f53`) and
+`runCounted` (`8025c414d`). See [design](design.md) §§9–11 for the current rules, the [store book](store/book.md) for
+the design rationale and [decisions](decisions.md) dated 2026-10-26 and 2026-10-27 for revisions.
 
 6a builds the store and puts Chord's persisted data on it (tables, persisted documents, keyed state members), and
 reworks three parts of the built slices that the store needs: facets only declare, objects own their documents, line
@@ -503,7 +493,7 @@ take the object's line
   every owner's commits), text per row, a migration chunk. A failed gate goes to the owner before the build continues.
 - **Cost guards** (in-memory telemetry adapter): validations (`migrate` results), materializations (document loads),
   store commits and statements per commit; none on the in-memory-only path; a cached keyed `get` touches no SQLite.
-- **Tests,** one `describe` per mechanism: facets that only declare; slots, handles and job runs on the object across
+- **Test scenarios** include facets that only declare; slots, handles and job runs on the object across
   retries, failures and native restarts (R15 through old handles); the seal fence (sealed handles, both commit checks,
   a queued commit of a sealed attempt rejected, an admitted one adopted into the object, the line released, cleanup);
   a live object failing; the commit step (order, adoption inside the step, errors, `storage_failed` once, reads after
@@ -584,8 +574,7 @@ where a section above says otherwise, this section wins.
 17. **Pages:** `limit` is a positive safe integer; `rows()` pages internally by 100; `next` comes from fetching
     `limit + 1`; a cursor is a position in the order (one from another `where` with the same order is accepted);
     duplicate `orderBy` columns are refused and the key tie-break is not repeated.
-18. **The prepared-statement cache** of `chord/sqlite/node` is a fixed LRU (pi change, upstream first, before the
-    build): arbitrary query shapes cannot grow it without bound.
+18. **The prepared-statement cache** of `chord/sqlite/node` uses a fixed LRU to bound memory across arbitrary query shapes.
 
 **Documents and keyed members**
 19. **Retiring a `latest` record** deletes its row and revisions (Chord never reads history; a key retired and

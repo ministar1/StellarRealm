@@ -1,9 +1,9 @@
 ---
-description: Scout gathers context, planner creates implementation plan (no implementation)
+description: Investigate and plan a change without implementing it
 ---
-Use the subagent tool with the chain parameter to execute this workflow:
+Use the subagent tool's `chain` parameter for "$@". Give both agents the original request.
 
-1. First, use the "scout" agent to find all code relevant to: $@
-2. Then, use the "planner" agent to create an implementation plan for "$@" using the context from the previous step (use {previous} placeholder)
+1. scout — Locate the relevant code and constraints.
+2. planner — Plan the change using {previous} for the scout's findings.
 
-Execute this as a chain, passing output between steps via {previous}. Do NOT implement - just return the plan.
+Return the plan without making changes.

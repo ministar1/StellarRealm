@@ -21,6 +21,8 @@ In CLI examples, use `sr` wherever you see `pi`. You can also run the checkout's
 
 The working folder helps Pi discover relevant files, instructions, and configuration. Pi also uses it to group saved sessions.
 
+For a browser view, start with `sr --web` or enter `/web` in the terminal. Anyone with the private link can control the session.
+
 <p align="center"><img src="images/interactive-mode.png" alt="Pi running in a terminal with a conversation, input editor, and status footer" width="750"></p>
 
 The interface shows your conversation, an editor for prompts and commands, and a status panel at the top right with the current folder, model, and session status. See [Use Pi in the terminal](usage.md) to learn how to add files, run commands, direct ongoing work, and manage results.
@@ -64,7 +66,7 @@ Type `@` in the editor to search for a file instead of entering its full path. W
 Pi saves sessions automatically. Exit Pi, then resume the most recent session for the same working folder with:
 
 ```bash
-pi --continue
+sr --continue
 ```
 
 Use `/resume` to choose another saved session. See [Continue or branch a session](sessions.md) for session naming, branching, compaction, export, and sharing.
@@ -91,4 +93,4 @@ Start with the least powerful mechanism that meets your need:
 
 ## Uninstall Pi
 
-Remove the source checkout when you no longer need it. Your configuration, credentials, sessions, and installed extensions are stored separately in `~/.pi/agent/`.
+Run `npm uninstall -g sr` to remove the launcher. You can then remove the source checkout when you no longer need it. Your configuration, credentials, sessions, and installed extensions stay in `~/.pi/agent/`.

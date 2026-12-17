@@ -110,12 +110,20 @@ function navigationPaths(groups: NavigationGroup[]): string[] {
 	return paths;
 }
 
-function markdownLinks(markdown: string): string[] {
+function markdownReferences(markdown: string) {
 	const links: string[] = [];
+	const anchors = new Set<string>();
 	walkTokens(lexer(markdown), (token: Token) => {
 		if (token.type === "link") links.push((token as Tokens.Link).href);
+		if (token.type === "heading") {
+			const title = (token as Tokens.Heading).text.toLowerCase();
+			anchors.add(title.replace(/[^\p{L}\p{N} _-]/gu, "").replaceAll(" ", "-"));
+		}
+		if (token.type === "html") {
+			for (const match of token.raw.matchAll(/<a\s+id="([^"]+)"/g)) anchors.add(match[1]);
+		}
 	});
-	return links;
+	return { links, anchors };
 }
 
 function isFile(path: string): boolean {
@@ -147,6 +155,9 @@ describe("coding-agent documentation", () => {
 			.map(([slug, paths]) => `${slug || "/"} (${paths.join(", ")})`)
 			.sort();
 
+		const pages = new Map(
+			allPages.map((page) => [page, markdownReferences(readFileSync(resolve(docsRoot, page), "utf8"))]),
+		);
 		const reachable = new Set<string>();
 		const pending = roots.filter((path) => isFile(resolve(docsRoot, path)));
 		const brokenLinks: string[] = [];
@@ -155,12 +166,13 @@ describe("coding-agent documentation", () => {
 			if (source === undefined || reachable.has(source)) continue;
 			reachable.add(source);
 
-			for (const href of markdownLinks(readFileSync(resolve(docsRoot, source), "utf8"))) {
+			for (const href of pages.get(source)?.links ?? []) {
 				if (/^[a-z][a-z\d+.-]*:/i.test(href) || href.startsWith("//") || href.startsWith("/")) continue;
+				const [, fragment] = href.split("#", 2);
 				const linkedPath = href.split(/[?#]/, 1)[0];
-				if (!linkedPath.endsWith(".md")) continue;
+				if (linkedPath && !linkedPath.endsWith(".md")) continue;
 
-				const target = resolve(docsRoot, dirname(source), linkedPath);
+				const target = linkedPath ? resolve(docsRoot, dirname(source), linkedPath) : resolve(docsRoot, source);
 				if (!isFile(target)) {
 					brokenLinks.push(`${source} -> ${href}`);
 					continue;
@@ -169,6 +181,9 @@ describe("coding-agent documentation", () => {
 				const relativePath = relative(docsRoot, target);
 				if (relativePath === ".." || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) continue;
 				const normalizedPath = relativePath.replaceAll("\\", "/");
+				if (fragment && !pages.get(normalizedPath)?.anchors.has(decodeURIComponent(fragment))) {
+					brokenLinks.push(`${source} -> ${href}`);
+				}
 				if (!reachable.has(normalizedPath)) pending.push(normalizedPath);
 			}
 		}

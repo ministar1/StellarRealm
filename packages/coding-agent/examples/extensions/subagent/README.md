@@ -2,32 +2,7 @@
 
 Delegate tasks to specialized subagents with isolated context windows.
 
-## Features
-
-- **Isolated context**: Each subagent runs in a separate `pi` process
-- **Streaming output**: See tool calls and progress as they happen
-- **Parallel streaming**: All parallel tasks stream updates simultaneously
-- **Markdown rendering**: Final output rendered with proper formatting (expanded view)
-- **Usage display**: Shows turns, tokens, cost, and context usage inside each subagent result
-- **Abort support**: Ctrl+C propagates to kill subagent processes
-
-## Structure
-
-```
-subagent/
-├── README.md            # This file
-├── index.ts             # The extension (entry point)
-├── agents.ts            # Agent discovery logic
-├── agents/              # Sample agent definitions
-│   ├── scout.md         # Fast recon, returns compressed context
-│   ├── planner.md       # Creates implementation plans
-│   ├── reviewer.md      # Code review
-│   └── worker.md        # General-purpose (full capabilities)
-└── prompts/             # Workflow presets (prompt templates)
-    ├── implement.md     # scout -> planner -> worker
-    ├── scout-and-plan.md    # scout -> planner (no implementation)
-    └── implement-and-review.md  # worker -> reviewer -> worker
-```
+See [index.ts](index.ts) for execution and [agents.ts](agents.ts) for discovery. Each task runs in a separate process and streams progress to the parent.
 
 ## Installation
 
@@ -58,7 +33,7 @@ This tool executes a separate `pi` subprocess with a delegated system prompt and
 
 **Project-local agents** (`.pi/agents/*.md`) are repo-controlled prompts that can instruct the model to read files, run bash commands, etc.
 
-**Default behavior:** Only loads **user-level agents** from `~/.pi/agent/agents`.
+By default, the extension only loads user-level agents from `~/.pi/agent/agents`.
 
 To enable project-local agents, pass `agentScope: "both"` (or `"project"`). Only do this for repositories you trust.
 
@@ -116,12 +91,6 @@ Use a chain: first have scout find the read tool, then have planner suggest impr
 - Returns each completed task summary to the parent model with its own 50 KB limit
 - Returns failure diagnostics from stderr/error messages when a child exits before producing output
 
-**Tool call formatting** (mimics built-in tools):
-- `$ command` for bash
-- `read ~/path:1-10` for read
-- `grep /pattern/ in ~/path` for grep
-- etc.
-
 ## Agent Definitions
 
 Agents are markdown files with YAML frontmatter:
@@ -131,13 +100,12 @@ Agents are markdown files with YAML frontmatter:
 name: my-agent
 description: What this agent does
 tools: read, grep, find, ls
-model: claude-haiku-4-5
 ---
 
 System prompt for the agent goes here.
 ```
 
-When `model` is omitted, the subagent inherits the dispatching session's active model and thinking level.
+The sample agents inherit the dispatching session's model and thinking level. To override the model, add `model: provider/model-id` to the agent's frontmatter. A model override also stops thinking-level inheritance.
 
 **Locations:**
 - `~/.pi/agent/agents/*.md` - User-level (with `agentScope: "user"` or `"both"`)
@@ -147,12 +115,14 @@ Project agents override user agents with the same name when `agentScope: "both"`
 
 ## Sample Agents
 
-| Agent | Purpose | Model | Tools |
-|-------|---------|-------|-------|
-| `scout` | Fast codebase recon | Haiku | read, grep, find, ls, bash |
-| `planner` | Implementation plans | Sonnet | read, grep, find, ls |
-| `reviewer` | Code review | Sonnet | read, grep, find, ls, bash |
-| `worker` | General-purpose | Sonnet | (all default) |
+| Agent | Purpose | Tools |
+|---|---|---|
+| [scout](agents/scout.md) | Read-only investigation | read, grep, find, ls, bash |
+| [planner](agents/planner.md) | Implementation plan | read, grep, find, ls |
+| [reviewer](agents/reviewer.md) | Read-only review | read, grep, find, ls, bash |
+| [worker](agents/worker.md) | Implementation and verification | Child process defaults |
+
+The scout and reviewer prompts request read-only use. Bash still has the process's permissions.
 
 ## Workflow Prompts
 

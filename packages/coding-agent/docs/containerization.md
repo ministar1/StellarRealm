@@ -33,7 +33,7 @@ Plain Docker provides the simplest whole-process container boundary.
 
 ### Build the image
 
-Create `Dockerfile.pi`:
+Create `Dockerfile.pi` to run StellarRealm from this repository. The published npm package and the third-party Pi images below may run a different build.
 
 ```dockerfile
 FROM node:24-bookworm-slim
@@ -41,16 +41,20 @@ FROM node:24-bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends bash ca-certificates git ripgrep \
   && rm -rf /var/lib/apt/lists/*
-RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+WORKDIR /opt/stellarrealm
+RUN git clone --depth 1 --branch main https://github.com/ministar1/StellarRealm.git . \
+  && npm ci --ignore-scripts \
+  && npm run hydrate:model-data \
+  && node scripts/sr/cli.mjs --version
 
 WORKDIR /workspace
-ENTRYPOINT ["pi"]
+ENTRYPOINT ["node", "/opt/stellarrealm/scripts/sr/cli.mjs"]
 ```
 
-Build it from the directory containing the file:
+Build from the Dockerfile alone to keep local files out of the build context. Use `--no-cache` to fetch the current `main` on each build.
 
 ```bash
-docker build -t pi-sandbox -f Dockerfile.pi .
+docker build --no-cache -t pi-sandbox - < Dockerfile.pi
 ```
 
 ### Start Pi
@@ -175,7 +179,7 @@ Run Pi from the working folder you want mounted:
 
 ```bash
 cd /path/to/working-folder
-pi -e ~/.pi/agent/extensions/gondolin
+sr -e ~/.pi/agent/extensions/gondolin
 ```
 
 The extension mounts the host working folder at `/workspace` in the VM and overrides `read`, `write`, `edit`, `bash`, `grep`, `find`, and `ls`. File changes under `/workspace` write through to the host.

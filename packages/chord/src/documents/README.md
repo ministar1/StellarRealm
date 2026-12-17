@@ -87,5 +87,5 @@ replacements, retirements), `persistence.ts` (a slot's stored side: load, find, 
 `residency.ts` (keyed residents and their eviction: Durable's idle structure, one timer per object), `handles.ts`,
 `fence.ts`, `transaction.ts`, `line.ts` (one holder at a time, in order) and `documents.ts`.
 
-Tests: `test/documents/` (one file per source). Examples: `02-documents.ts`, `21-persisted-documents.ts`,
+Tests: `test/documents/`. Examples: `02-documents.ts`, `21-persisted-documents.ts`,
 `23-keyed-watches.ts`.

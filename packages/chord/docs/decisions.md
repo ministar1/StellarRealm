@@ -1,13 +1,12 @@
-# Redesign decisions (input for target design v2)
+# Chord v2 decision history
 
-Decisions made with the owner after the plugin review round on `target-design.md` (6559589bd), in the order they were
-made. Later entries supersede earlier ones; superseded entries are marked inline and point to their replacement. The target design v2 is `packages/chord/docs/design.md`, written from this log; new decisions land here
-first and win until the design is updated.
+Search this chronological record for the rationale behind a [design](design.md) section or [slice](slices.md#feature-map).
+Later decisions can supersede earlier ones. The original team, review process, release plans and paths are historical.
+For the retired p2 and p3 prototypes see commits `860f74cc3` and `aecd679dc`, respectively.
 
 ## Plan
 
-- **p3 next to p2, fully isolated.** The new design is built as a new app (`apps/p3`) with its own data directory. p2
-  keeps running unchanged with its data. Plugins are ported to p3 one at a time.
+- **p3 next to p2, fully isolated.** The prototype had its own data directory to keep p2 and its data intact.
 - **No legacy data migration.** p3 starts empty: no import of p2's `catalog.sqlite`, `shares.sqlite` or subagents table.
 - **Chord v2 lives in `packages/chord/src/next`** (export `@earendil-works/chord/next`), developed on `private` only
   (owner override of the "pi first" rule for this directory) and upstreamed to pi once stable; then `next/` replaces
@@ -487,15 +486,10 @@ validation and copies the v2 kernel added around Delta.
 - **UI reload vs. leaving (#13):** "leaving" is never derived from an unmount, only from explicit navigation or
   presence (a dropped reference); a component unmounted by a reload has not left.
 
-## Process (after review round 2)
+## Superseded plan after review round 2
 
-- **Layer by layer, as pi-durable was built:** the existing `next/` code (about 10k lines, kernel steps 1–6) is frozen as
-  a reference and not built on; Chord v2 is rebuilt bottom-up in small layers (data and contracts; readable and derive;
-  documents and store; objects; references and `ctx`; protocol and links; relay, routes, revocation; routines and
-  jobs; registries; reload and rollout; telemetry). Per layer: a one-page spec with data flow, cost per hop, a line
-  budget, footguns and what is reused, approved by the owner; a minimal build with counting and GC tests; a cleanup
-  loop with fresh reviewers and the owner until he is happy; only then the next layer. Target: 6–7k lines without
-  tests. The handoff for continuing after a compaction is `apps/p2/docs/p3-handoff.md`.
+The team froze the first six kernel steps in `next/` as a reference and proposed a bottom-up rewrite with a
+6–7k line budget. After building the data and watch layers, it switched to [vertical slices](slices.md#why-slices).
 
 ## Review round 2: decided items
 
@@ -1058,16 +1052,15 @@ validation and copies the v2 kernel added around Delta.
   keeps rejecting unknown reasons; a test pins the reason list with the protocol version. Failed checks take TypeBox's
   public error list (the internal first-error wrapper is removed). The provider's dispatch table is private (a
   provider-keyed `WeakMap`). Accepted versions' argument validators compile on first use. The closed-object argument
-  check runs once per declared or edited method. Owner rule: no runtime checks of values TypeScript already guarantees
-  (AGENTS.md); declaration checks of decided rules the types cannot express stay.
+  check runs once per declared or edited method. Runtime checks covered declaration rules the types could not express.
 - **Cost counters (owner, 2026-10-22):** the function that does the work counts it through its context (validation,
   compilation, canonical JSON, a future counted `copyJson` with an optional context added in pi); call sites never
   count work done elsewhere. Counters stay plain totals without site labels: mainly a test guard (a test isolates one
   operation), plus a rough production number; attribution, if ever needed, comes from an event on the context's span.
   The error rebuild from the wire does not copy (fresh decoder output) and checks only the envelope.
-- **Code style and L1 cuts (owner, 2026-10-22):** all Chord v2 code follows the section "Chord v2 Code Style" of the
-  root AGENTS.md (one concept per file, top-down order, doc comments, no flag parameters, no typed-value checks, weak
-  caches with GC tests), so every agent has it in context. Cuts: the params descriptor pre-check is removed (params and
+- **Code style and L1 cuts (owner, 2026-10-22):** the original style guide specified one concept per file,
+  top-down order, doc comments, no flag parameters, no typed-value checks and weak caches with GC tests.
+  The params descriptor pre-check is removed (params and
   arguments follow one rule: the compiled closed schema; wire params are parsed JSON, same-host callers pass plain data
   by convention); `bindProvider` keeps the app's accepts table as is (immutable by convention), no copy or freeze.
 - **L1 rewrite questions (owner, 2026-10-22):** `checkArgs` returns a tagged value, `{ kind: "method"; args; result? }`
@@ -1098,18 +1091,16 @@ validation and copies the v2 kernel added around Delta.
 - **Contexts are required (owner, 2026-10-22):** as in Durable (356 required context parameters, none defaulted;
   optional only on error-reporting paths), every Chord v2 function that takes a context requires it: no
   `= BACKGROUND_CONTEXT` defaults, no `context?`. A getter that cannot take one (a lazy derive read) uses its owner's
-  context (the publication's). Applied to L1 and L2; written into the AGENTS.md style section. L2 review: the
+  context (the publication's). Applied to L1 and L2. L2 review: the
   publication resets its phase and queues in a `finally`, so a throwing sink cannot leave it stuck; L2's size (about
   680 lines) is accepted.
-- **Carry-over ledger (owner, 2026-10-22):** obligations deferred to later layers are recorded in
-  `packages/chord/docs/next/carry-over.md` (later folded into `slices.md`), under the layer that must do them, by whoever defers them, in the same
-  change; a layer's spec includes its section; done entries are deleted. The AGENTS.md style section states the rule.
+- **Carry-over ledger (owner, 2026-10-22):** the original ledger tracked deferred work by layer. It later became
+  the [carry-over notes](slices.md#carry-over).
 - **Vertical slices instead of layers (owner, 2026-10-22):** building strictly bottom-up made L2 grow generic machinery
   for callers that did not exist yet (nodes, sinks, deliveries, "publications"), hard to follow; its code was deleted,
   not kept. From now on Chord v2 is built in vertical slices: each slice is the thinnest end-to-end path through
   every layer it needs (slice 1: one host, one local object with `self.state`, `self.tx`, `self.derive`, a checked
-  method call and a watch), so every API has a real caller. Same process per slice: spec by this session, owner
-  approval, an Opus 5.5 build, review, owner review, commit. L1 stays (stateless checks, committed with required
+  method call and a watch), so every API has a real caller. L1 stays (stateless checks, committed with required
   contexts and an `index.ts`/`internal.ts` split, `ff4f4456d`). Kept from L2: Chord's shared watch handle
   (`src/watch.ts`) and the decisions (JSON-only state, one batch per host, no CBOR, C10 rejected). Plain names from
   the design's vocabulary or common usage (a signals library's `batch`), never invented internal jargon in APIs.
@@ -1120,8 +1111,7 @@ validation and copies the v2 kernel added around Delta.
 - **Slice plan and slice-1 review decisions (owner, 2026-10-22):** slice order 1 local objects, 2 failures and
   natives, 3 two hosts, 4 topology, 5 routines and jobs, 6 persistence, 7 reload and rollout, 8 registries and the
   harness, 9 telemetry (routines and jobs before the store and reload). A feature map in `slices.md` assigns every
-  design feature to a slice; implementers and reviewers check the slice spec, the map and the design (AGENTS.md).
-  Slice process includes reviews by Astra and Fable. An object that ends rejects new calls, aborts its running calls'
+  design feature to a slice. An object that ends rejects new calls, aborts its running calls'
   contexts and makes its `self.tx` throw `released` (a running method can change nothing after the end); no drain
   without natives (the drain, design §3, is decided with natives and C13 in slice 2). Keyed in-memory documents,
   `mapShared` and `defineFacet<P>` stay in slice 1 (base infrastructure), each with a real use in its example.
@@ -1260,7 +1250,7 @@ validation and copies the v2 kernel added around Delta.
   lingering }`, published at most once per microtask turn with changes (design §3's "one readable").
 - **Docs consolidation (owner, 2026-10-24):** applied as decided in "Docs": `design.md` now states every current rule
   (`mechanisms.md` folded in section by section, its 17 stale points fixed, then deleted); `carry-over.md` is the
-  section "Carry-over" of `slices.md` (AGENTS.md updated). Settled by what slices 1-4a built, as approved: resets do
+  section "Carry-over" of `slices.md`. Settled by what slices 1-4a built, as approved: resets do
   not exist (per-origin flow control); trusted links skip only the `MESSAGE` check; a parked call waits its
   reference's `readyTimeout` (no per-`get` `parkTimeout`); the object backoff is per identity; `host.get(Type, params,
   context, options)` takes a context and `host.hold` returns at once and never rejects; a native's `close` gets
@@ -1640,10 +1630,8 @@ validation and copies the v2 kernel added around Delta.
 - **Chord v2 and its docs live in pi upstream (owner, 2026-10-27: "we can put chord v2 in upstream", "the docs can
   all be public, and in upstream"):** `packages/chord/src/next`, `src/next-node`, `test/next`, `test/next-node` and
   `docs/next` moved to pi `main` (`93029a0f1`), not exported until v2 has an entry point (experimental, noted in the
-  changelog); the decision log moved from `apps/p2/docs/redesign-decisions.md` to `packages/chord/docs/decisions.md`;
-  the root `AGENTS.md` carries the "Chord v2 Code Style" section. From now on every slice and every design doc change
-  goes to pi first (worktree of `upstream/main`, check, tests, push, CI, merge into `private`); only `apps/` stays
-  private.
+  changelog). The decision log moved from the p2 prototype to `packages/chord/docs/decisions.md`. The apps
+  remained private at that time.
 - **Slice 6b D1: `StoreStorage` and `durableView` live in Durable (owner, 2026-10-27: "they are only used if durable
   is used"):** in Durable's own `src` (an ordinary pi module, now that Chord v2 is upstream), importing
   `@earendil-works/chord/next` (Chord's `./next` export comes with them; now the root export). No package cycle: Durable already depends on
@@ -2624,7 +2612,7 @@ validation and copies the v2 kernel added around Delta.
   staging's recorded handles say whether they stand for a table or a named query of the object, so a table given
   to a reader and a named query given to `self.query` fail the reload in staging and keep the old code.
 - **Slice 14, second part: admission, a route's admission, a delete per plugin (built 2026-11-15 as `slice-14.md`
-  §2 and §6 say; owner's decisions of 2026-11-14 in `apps/p3/docs/decisions.md`: "Admission hands the factory its
+  §2 and §6 say; the p3 decisions of 2026-11-14: "Admission hands the factory its
   data", "Slice 0 changes Chord first"):** supersedes design §7's "there is no async activation guard" and §3's
   "`authorize` is a route's only check"; narrows §15 (no jobs in an admitted object); the one exception to §31's
   "object restart for state changes". (1) **Admission with a typed value, remote types only.** The contract
@@ -2921,8 +2909,8 @@ validation and copies the v2 kernel added around Delta.
   (owner: keep it and change it where it does not fit, rather than wiring p3 from the components: the kit keeps p3's
   base code, which only a restart changes, small).
 - **A reloaded UI part shows its loading state (owner, 2026-11-06: "not worth it imo. a short loading state is
-  absolutely fine. this just adds more bugs and footguns"; p3 step 0a, rejected proposal `apps/p3/docs/step-0a/`
-  version 2, reviews `/tmp/p3-step0a-astra.md`, `/tmp/p3-step0a-sol.md`; **refined in part** by "References share one
+  absolutely fine. this just adds more bugs and footguns"; p3 step 0a, rejected proposal version 2,
+  **refined in part** by "References share one
   wire hold": a remounted reference joining an already live remote object of its host is live at once, otherwise it
   sees that object's loading or failure or holds anew; borrowed references and leases stay rejected):** after a web or terminal plugin's reload
   its components remount and make new references, which show `loading` (no values) for one round trip until bound;
@@ -3417,14 +3405,11 @@ validation and copies the v2 kernel added around Delta.
   compressed. (9) `host.references` keeps a type's list from its first ask (entries come and go with references).
   (10) Instance ids on restart are slice 7's (carry-over). Revocation propagates over route links; the decoded limit is
   stamped on holds only (design §4, §22 aligned).
-- **Slice 4b to building (owner, 2026-10-24):** `slice-4b.md` revised for flow control per origin goes to a builder
-  directly; fresh reviewers (Astra, Fable, Opus, Sol) review the build; the owner then decides the open points the
-  spec marks as proposals (a cycle error makes the dependent broken; compression as built; `host.references` lazily
-  per type). Compression is built as option (b) (owner leaning, decided after the build): hosts with a synchronous
+- **Slice 4b build (owner, 2026-10-24):** `slice-4b.md` was revised for flow control per origin. A cycle error
+  makes the dependent broken and `host.references` is lazy per type. Compression followed option (b). Hosts with a synchronous
   compressor compress parts above 16 KiB at their origin; browsers send uncompressed and inflate asynchronously with
   `DecompressionStream`, holding later messages of the link in order (bounded by the window and N; acks after apply).
-- **Slice 4a approved (owner, 2026-10-24):** `packages/chord/docs/slice-4a.md` as revised after the reviews. Build
-  order: the pending queue in Chord's shared code first (pi, upstream), then the slice by a fresh Opus builder (`s4`).
+- **Slice 4a approved (owner, 2026-10-24):** the revised `slice-4a.md` depended on the shared pending queue.
 - **Slice 4a review decisions (owner, 2026-10-23; Astra's and Fable's spec reviews, `/tmp/s4a-review-*.md`):**
   supersedes in part "Slice 4 split and first decisions" (resets as `r` ops). A `hold` carries the address the caller
   computed; relays route by address and never need the contract or parse params. A `hold` carries `principal?` and

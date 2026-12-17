@@ -1,15 +1,7 @@
 # Slice 7a: the dependency model (spec)
 
-Status: **ready to build** (owner, 2026-10-29: the model decided, "just build this"). Slice 7 is split: 7a builds the
-dependency model on what exists (one `load` per host, links, routes, relays); 7b builds reload and rollout on top of it
-(removal, dropped versions, installs, own-code reloads, loader D).
-
-Read in full before writing code: `dependencies/model.md` (the model as decided; its section numbers are cited below as
-M§), `design.md`, `decisions.md` (the entries of 2026-10-28/29: "No client providers", "Every remote type declares its
-placement", "`hostAddress` instead of `placement`", "Only hosts with an address serve remote types", "Getters wait
-through `waiting`", "Cycles across hosts: no probe, a diagnostic", "The dependency model is decided"), `slices.md`
-(slice 7's carry-over: 7a takes none of it unless named here; 7b takes the rest), the explainer
-`dependencies/book.md` for the scenarios (its catalogs are test material).
+**Historical specification.** Dated 2026-10-29. References marked M§ refer to the [dependency model](dependencies/model.md).
+The [explainer](dependencies/book.md) covers failure scenarios. [Slice 7b](slice-7b.md) extended the model to reload.
 
 ## 1. Requests and the unbound index (M§1)
 
@@ -112,9 +104,8 @@ pure swaps parking (decision 4), rollout, loader D. 7a's code must leave those p
 
 ## 10. Tests and cost
 
-- One `describe` per mechanism; the four catalogs in `dependencies/book.md` (chapters XIV-XVII) are the scenario list:
-  every row that 7a's scope reaches becomes a test (memory links; relays; fake timers where a test proves no timer
-  runs). Must include: the startup deadlock without `readyTimeout`; a hold before the publication placed here, not via
+- The four catalogs in `dependencies/book.md` (chapters XIV–XVII) describe cases for memory links, relays and
+  fake timers. Examples include the startup deadlock without `readyTimeout`; a hold before the publication placed here, not via
   the parent; a missing local type on `self.get`, `host.hold`, `host.get` (waits, then rejects with the cause); a
   remote refusal kept and re-run when the provider's late `load` publishes; a parked three-level chain across hosts
   woken in order; wakes on every state change with causes updated; retry passing on through a diamond once; the

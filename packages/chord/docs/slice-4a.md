@@ -1,14 +1,8 @@
-# Slice 4a: links and relays (spec, for the owner's approval)
+# Slice 4a: links and relays
 
-Status: **approved (owner, 2026-10-24)**, revised after Astra's and Fable's spec reviews (`/tmp/s4a-review-*.md`);
-sections 4-6 and their races revised for the decision "Relay flow control per origin" (owner, 2026-10-24), which
-replaces per-hop acks, `reset { holds }`, relay recovery and id renumbering.
-Guiding rule (owner): simple, fast, correct. The single source for building 4a, together with the feature map in
-`slices.md` (entries assigned to 4a), `design.md` read in full (most relevant: §3 hosts, links, routes, flow control,
-recovery; §4; §7; §18; §22), the decision log (R1, Q1, Q4 and "Wire protocol", Q13, R20, "Flow control: an
-ack-clocked window", "One pending queue for slow consumers of state", "Slice 4 split and first decisions", "Slice 4a
-spec decisions", "Slice 4a review decisions", "Relay flow control per origin"), the carry-over (L6, L7, 4b), `slice-4.md` (the split and 4b) and the
-root `AGENTS.md` style section. Builds on L1 and slices 1-3b (`9066b343c`).
+**Historical specification.** Revised 2026-10-24, based on `9066b343c`. The [decision](decisions.md) “Relay flow control
+per origin” changed sections 4–6 and their races, replacing per-hop acks, `reset { holds }`, relay recovery and id
+renumbering. See [design](design.md) §§3–4, §7, §18 and §22.
 
 ## What an app can do after this slice
 

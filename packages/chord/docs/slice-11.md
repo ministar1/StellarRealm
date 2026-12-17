@@ -1,15 +1,8 @@
 # Slice 11: web and TUI surfaces (spec)
 
-Status: **approved** (owner, 2026-10-30/11-01: P1-P9 in the decisions "Slice 11's points" and "Slice 11, P3" to "P9",
-then "go ahead, just do all the things"). Built after slices 12 and 13: the surfaces are generic plumbing that the app
-kit wires in (`startApp` serves the web surface; a TUI client entry). The app keeps everything visible: HTML shell,
-CSS, components, themes, navigation, layout, keys.
-
-Read in full before writing code: this spec; `decisions.md` (slice 11's entries, the plugin model, the app kit);
-`design.md` §3 (clients), §21, §23 (all, "Web and TUI" included); `slice-10.md`, `slice-12.md`, `slice-13.md`; p2's
-`src/hosts/web.ts`, `src/hosts/web/main.tsx`, `src/web/reconnect.ts`, `src/runtime/web.tsx`, `src/hosts/bundles.ts`,
-`src/hosts/tui.ts`, `src/hosts/tui-client.ts`, `src/hosts/tui-sandbox.ts`, `src/hosts/tui-bootstrap.mjs`,
-`src/hosts/tui-worker-runtime.ts`, `src/runtime/tui.ts` (`TuiScope`).
+**Historical specification.** Approved 2026-11-01 and built after slices 12 and 13. The app kit provides surface
+plumbing. The app owns the HTML shell, CSS, components, themes, navigation, layout and keys. See [design](design.md)
+§§3, 21 and 23 and the [surface implementation](../src/node/surfaces/README.md).
 
 ## 1. `chord/surfaces` (the web surface's server side)
 
@@ -103,7 +96,7 @@ their facets. Without, an app has no web or TUI surface (an API-only app).
 
 ## 6. Tests, examples
 
-- One test file per source file. Web server side: the base bundle (hash, immutable, rebuilt per start), plugin
+- Web server side: the base bundle (hash, immutable, rebuilt per start), plugin
   scripts and the combined file (registration wrapper, no eval, digests), `WebScripts` updated by a rollout, the page
   route and CSP. Browser side under jsdom or a real browser (the repo's browser smoke setup, if it fits): the loop
   (backoff, wake events, outdated protocol, `canRetry`), loading the combined file, an in-place reload keeping a

@@ -31,8 +31,13 @@ jobs:
       - name: Build with the pinned model catalog
         run: npm run build:ci
 
-      - name: Check
-        run: npm run check
+      - name: Verify the documented sr source launcher
+        run: node scripts/sr/cli.mjs --version
+
+      - name: Check and reject uncommitted build or formatting changes
+        run: |
+          npm run check
+          git diff --exit-code
 
       # The checkout has no tags; the released changelog sections are compared with the newest release tag.
       - name: Fetch the newest release tag

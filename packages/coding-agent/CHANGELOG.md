@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The default system prompt directs the agent to relevant documentation sections and examples for Pi development, with further reading for affected contracts and compatibility.
 - Desktop web shortcuts open the browser without a terminal window and stop their agent process after the last tab closes. The project menu can archive all conversations or remove the project from the sidebar and permanently delete its conversations, including archived ones.
 
 - Grouped related options on the web settings page. The help buttons now open explanations with worked examples, and the Chinese interface uses the term “skill” throughout.

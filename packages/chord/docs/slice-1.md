@@ -1,10 +1,7 @@
-# Slice 1: one host, local objects (spec, for the owner's approval)
+# Slice 1: one host, local objects
 
-Status: **approved (owner, 2026-10-22)**, after Astra's and Fable's spec reviews. The single source for building slice 1,
-together with the feature map in `slices.md` (entries assigned to slice 1) and `design.md`, read in full (the most
-relevant sections: §3 host, §5-§7, §8, §9, §11, §12, §16, §18); rules come from the decision log
-(`packages/chord/docs/decisions.md`); code style: the section "Chord v2 Code Style" of the root `AGENTS.md`. Builds on
-L1 (`src/contracts`, `src/data`) and Chord's shared watch handle (`src/watch.ts`).
+**Historical specification.** Approved 2026-10-22. Built on L1 (`src/contracts`, `src/data`) and Chord’s shared watch
+handle (`src/watch.ts`). See [design](design.md) §3, §§5–9, §§11–12, §16 and §18.
 
 ## What an app can do after this slice
 

@@ -1,10 +1,7 @@
 # Slice 5: routines and jobs (spec)
 
-Status: **reviewed, ready to build** (2026-10-24; reviews by Astra, Fable, Opus, Sol folded in). Guiding rule (owner): simple, fast, correct. The single source for building
-slice 5, together with `design.md` §14 (routines) and §15 (jobs), read in full with the rest of `design.md`, the
-feature map in `slices.md` (entries assigned to slice 5) and its "Carry-over" for slice 5, the decision log entries
-"Routines for slice 5", "Routines and jobs open points" (with "Jobs keep accepts" and "Job crash handling"), D4, R11,
-Q9, S8, W2b, P2, and the root `AGENTS.md` section "Chord v2 Code Style". Builds on slice 4b (`1c88b45d7`).
+**Historical specification.** Reviewed 2026-10-24, based on `1c88b45d7`. See [design](design.md) §§14–15 and
+[decisions](decisions.md) “Routines for slice 5”, “Routines and jobs open points”, “Jobs keep accepts” and “Job crash handling”.
 
 Slice 5 builds routines completely and jobs **in memory**. Persistence of jobs is slice 6 (it needs the store); the
 reload rules of both (handover, `accepts` in use, `blocked { version }`, native restarts) are slice 7 (they need
@@ -227,8 +224,6 @@ value first); C3 and C4 (decided); jobs and revocation (R11) and `host.activity.
 - Slice 9: spans for routine calls and job runs.
 
 ## Tests
-
-Every rule and race above, one `describe` per mechanism:
 
 - `on`: first call with `[["r", value]]`; folding; no overlap; a throw reported, retried with `[["r", value]]` after
   the backoff, a change during the backoff calling at once, success resetting it; the watch survives a throwing

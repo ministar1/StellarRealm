@@ -1,15 +1,8 @@
 # Slice 13: the app kit (spec)
 
-Status: **approved** (owner, 2026-11-01: decisions "The app kit, point 1" to "point 5", then "go ahead, just do all
-the things"). Builds on slices 10 (`http`, `workers`) and 12 (the plugin model). `chord/app` in
-`src/node/app/`: an opinionated layer so an app is its API, its built-in plugins and a start script.
-
-Read in full before writing code: this spec; `decisions.md` entries of 2026-10-31 and 2026-11-01 (the app kit, the
-plugin model, "The app kit is opinionated", "Settings are arguments, extensions are registries", "The HTTP
-component's security baseline"); `design.md` §3, §4, §10, §21, §23 (all of it, "The app kit" included); `slices.md`
-(carry-over "Slice 13"); `slice-10.md`, `slice-12.md`; the READMEs of `node/http`, `workers`, `plugins`; p2's
-`src/runtime/server.ts`, `src/hosts/server.ts`, `src/hosts/worker.ts`, `src/runtime/loopback-cookie.ts`,
-`src/hosts/principals.ts`, `plugins/devices/`, `plugins/sharing/`, `plugins/files/` for what exists.
+**Historical specification.** Approved 2026-11-01. The [Node app kit](../src/node/app/README.md) combines HTTP,
+workers and plugin loading so an app can supply its API, built-in plugins and start script. See [design](design.md)
+§§3–4, §10, §21 and §23.
 
 ## 1. `startApp` and `startWorker`
 
@@ -111,7 +104,7 @@ project plugins (§26 #14).
 
 ## 7. Tests, examples, docs
 
-- One test file per source file: start and close order; a server without workers; two worker kinds; the owner link
+- Start and close order; a server without workers; two worker kinds; the owner link
   (single use, expiry, the fragment), sign-ins (issue, revoke, list, hashed storage), the token file mode, device
   pairing, deny by default (a route without principal 401, a public route served, `/chord` refused anonymous), Files
   (small and chunked, caps, list, remove), export and import (a worker with documents, tables and files round-trips;

@@ -57,9 +57,9 @@ Windows yet.
 
 `openProcess(connection, options)` runs a program with plain pipes, for programs that speak a protocol on stdin and
 stdout, such as an MCP server: `write()` and `closeStdin()` for its input, raw stdout and stderr bytes through
-`onStdout` and `onStderr`, `close()` to kill its process group, and `exited` for its exit code. When the program exits,
-what it started in its process group is killed too, so a wrapper such as `npx` leaves nothing running. Nothing is
-echoed, translated or merged, unlike a terminal; it works on every supported system. A daemon released before it fails
+`onStdout` and `onStderr`, `close()` to stop it, and `exited` for its exit code. When the program exits, the daemon
+cleans up its Unix session or Windows job object. See the [protocol](docs/protocol.md#operations) for exceptions.
+The pipes preserve raw bytes and keep streams separate on every supported system. A daemon released before it fails
 the open with `not_supported`. `argv` runs as an `exec` argv command does: on Windows, batch files such as `npx.cmd` are
 refused, as Node refuses them without a shell, so callers start them through `cmd.exe`.
 

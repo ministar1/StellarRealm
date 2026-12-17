@@ -75,10 +75,15 @@ await host.close(context);
 
 ## Documentation
 
-- [Design](docs/design.md): the target design, the one current statement of every rule; [decisions](docs/decisions.md): the decision log; [slices](docs/slices.md): the build plan and its carry-over.
-- [Plugins and hosts](docs/guide-plugins-hosts/book.md): a tutorial building a notes app with plugins, HTTP and workers; [plugin authoring](docs/plugin-authoring.md): the guide for agents writing plugins.
-- [Examples](test/examples/): runnable references, one topic each. Run from `packages/chord`: `node --conditions=source --experimental-strip-types test/examples/01-objects.ts`.
-- Each layer's README in `src/*/README.md` and `src/node/*/README.md`; the [delta guide](src/delta/README.md): ownership, lifecycle, operation, and replica contracts of `@earendil-works/chord/delta`.
+| Task | Start here |
+| --- | --- |
+| Write a plugin or host | [Plugin authoring](docs/plugin-authoring.md) or the [notes app tutorial](docs/guide-plugins-hosts/book.md) |
+| Change Chord | Find the topic in the [feature map](docs/slices.md#feature-map), then read the matching [design](docs/design.md) section, module README under [src/](src/) and [example](test/examples/). |
+| Work on Delta | [Ownership, lifecycle, operations and replicas](src/delta/README.md) |
+| Understand an earlier choice | [Decisions](docs/decisions.md) and the corresponding `slice-*.md` record |
+
+Run an example from `packages/chord` with `node --conditions=source test/examples/01-objects.ts`.
+For the full suite, build first and follow the [repository checks](../../AGENTS.md).
 
 ## Explicit Context telemetry
 

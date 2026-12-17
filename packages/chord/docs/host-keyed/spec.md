@@ -1,7 +1,7 @@
 # Documents and table rows belonging to a host (spec)
 
-Builds the decision "Documents and table rows can belong to a host" (`decisions.md`, 2026-11-09). Context: p3's
-session data on the server (`apps/p3/docs/decisions.md`, last entry; `status-2026-11-09.md` §6).
+**Historical specification.** See the [decision](../decisions.md) “Documents and table rows can belong to a host”
+(2026-11-09). The example below uses the retired p3 server and its session workers.
 
 **Problem.** p3 keeps facts about a session on the server (title, pin, a channel binding) because they are needed
 while the session's worker is off. They must travel with the session: `exportData(Session({ id: "S1" }))` must carry
@@ -280,7 +280,7 @@ directory in place and the old one aside. After (4) succeeded, `server.archive` 
 - A crash before (3), or during the unpacking: staging directories (`.chord-import-*`) are left beside the
   addresses' directories; they hold nothing anybody reads.
 
-## 7. Tests (one file per source file; all exist)
+## 7. Tests
 
 - `contracts/host-kind.test.ts`: `addressOfKey` round trip (str, int, bool, oneOf, escaped `|` and `\`, no params,
   another kind refused); `keyOfAddress` refuses strings, another kind, missing, extra or mistyped fields, and recomputes

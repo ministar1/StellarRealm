@@ -1,14 +1,8 @@
 # Slice 12: the plugin model (spec)
 
-Status: **approved** (owner, 2026-11-01: the plugin model's decisions, then "go ahead, just do all the things"; this
-spec written by the redesign session from them, no separate spec review). Builds on 7c's plugins component
-(`src/node/plugins/`) and slice 10's kinds and `createPluginRuntime`.
-
-Read in full before writing code: this spec; `decisions.md` entries of 2026-11-01 "Contracts come from where the
-plugin's code came from", "Plugins import only the app's versioned API", "The plugin model, points 3, 4, 5 and 8,
-imports and builds", "Single-file plugins", "Testing a plugin alone"; `design.md` §21 (all of it, "The plugin model"
-included) and §16-§17; `slices.md` (carry-over "Slice 12"); `slice-7c.md`, `slice-10.md` §3 "Plugins in workers";
-`src/node/plugins/README.md` and its sources; the primer `docs/plugin-primer/book.md`.
+**Historical specification.** Approved 2026-11-01. Builds on slice 7c’s plugin loader and slice 10’s kinds and
+`createPluginRuntime`. See [design](design.md) §§16–17 and §21, [plugin loading](../src/node/plugins/README.md)
+and the [plugin primer](plugin-primer/book.md).
 
 ## 1. The app's API (`createPlugins` option `api`)
 
@@ -119,7 +113,7 @@ await t.close(ctx);
 
 ## 8. Tests, examples
 
-- One test file per source file; build tests for every refusal and allowance of §1-§4 (an unlisted version, a kind
+- Build cases from §1–§4 (an unlisted version, a kind
   module from another kind, mixed versions, a Chord import, a relative path leaving the root, a per-kind file through
   a chain, a package from `dependencies` through `exports`, a git dependency with a ref (a local bare repository in a
   temp directory, no network), a subfolder dependency); discovery of single-file plugins; required roots at load;

@@ -22,6 +22,16 @@
 
 使用 OpenAI 订阅时，“状态”会显示账号 5 小时和周额度的已用百分比。OpenAI Codex 登录可直接同步。使用普通 ChatGPT 登录时，首次点击“连接用量查询”，在浏览器中选择当前订阅的同一账号。额度授权随该登录保存在本机，状态栏可见时每分钟刷新一次。账号未提供的额度窗口标为“未提供”。
 
+## 开发入口
+
+| 改动范围 | 代码位置 |
+| --- | --- |
+| 桌面快捷方式、项目目录与启动参数 | [启动脚本](scripts/launch-web.ts)、[安装脚本](scripts/setup-web.mjs) |
+| 浏览器连接、会话切换与项目管理 | [网页服务](../../packages/coding-agent/src/modes/web/) |
+| 桌面布局、聊天与设置 | [web.html](../../packages/coding-agent/src/modes/interactive/assets/web.html)、[web.css](../../packages/coding-agent/src/modes/interactive/assets/web.css)、[web.js](../../packages/coding-agent/src/modes/interactive/assets/web.js)、[web-settings.js](../../packages/coding-agent/src/modes/interactive/assets/web-settings.js) |
+
+启动器先切换到目标项目目录，再启动 `sr --web`。网页和终端共用会话、模型、凭据和工具确认。切换会话只改变前台选择，后台任务继续运行。改动这条链路时，可在两个项目分别启动任务，切换前台后核对消息、确认请求和历史各自归属。
+
 ## 从源码启动
 
 在仓库根目录完成依赖安装与模型数据准备后，运行以下命令。省略 `--project` 时使用调用目录，从桌面快捷方式启动时默认使用仓库根目录。

@@ -1,13 +1,8 @@
 # Events: fire-and-forget members, and call windows by trust
 
-Status: built in Chord (sections 2, 3, 5, 6; 2026-11-11, uncommitted at this writing; reviewed by Astra and Sol, their
-findings fixed), the third draft as amended below by the build. Spec by the p3 session (8b6ab5cc) at the owner's
-request. The first draft was
-reviewed by gpt-6-astra (adversarial, `/tmp/events-review-astra.md`) and gpt-6.1-sol (against the design,
-`/tmp/events-review-sol.md`); every confirmed finding is folded in (section 10). Then: a build in Chord, then in p2's
-rooms, then a new Pong view (owner: commit and deploy allowed for this work). Design sections are cited as "§n"
-(`packages/chord/docs/design.md`). Decided by the owner on 2026-11-11: call windows only for untrusted links (§3,
-decision "Call windows only for untrusted links"); events as below.
+**Historical specification.** Chord implemented sections 2, 3, 5 and 6 on 2026-11-11. Section 10 records
+the review. References marked § point into [design](../design.md). The room and Pong examples refer to the retired
+p2 prototype (commit `860f74cc3`).
 
 ## 1. The problem
 
@@ -317,7 +312,7 @@ type in Chord" stays rejected for byte and backpressured streams; events are los
 replay or restart rules). Also `decisions.md` ("Events: fire-and-forget members"), `slices.md` (feature map,
 carry-over), and the READMEs of `contracts/`, `host/`, `remote/`, `link/`, `react/`, `tui/`.
 
-## 6. Tests (one file per source file, one `describe` per mechanism)
+## 6. Tests
 
 - **Contracts:** `events` in variants and the local marker; one kind per name across the history; fingerprints
   without events unchanged; the three edits; `accepts.events` typed and checked: changed with mapping, `"refuse"`,
@@ -408,12 +403,9 @@ carry-over), and the READMEs of `contracts/`, `host/`, `remote/`, `link/`, `reac
   clears the buffer.
 - **The page shows** events per second, the delay and the round trip.
 
-## 9. Order of work
+## 9. Original implementation plan
 
-1. Chord: the call windows (section 3), then events (section 2), with the design folded in; `npm run check`, Chord's
-   tests, the example; review of the code by gpt-6-astra and gpt-6.1-sol.
-2. p2: section 7; `cd apps/p2 && npm run check` and the rooms tests; deploy to the phone.
-3. Pong version 7.
+The call windows preceded events in Chord. The retired p2 prototype used both for rooms and Pong version 7.
 
 ## 10. Review record
 

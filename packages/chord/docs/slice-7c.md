@@ -1,21 +1,8 @@
 # Slice 7c: plugins (spec)
 
-Status: **ready to build** (owner, 2026-10-30: decisions "Slice 7c's points" and "Per plugin at startup and reload";
-spec reviews by Fable and Opus, `/tmp/s7c-spec-review-{fable,opus}.md`, folded in). 7c builds `chord/plugins`: the
-code that turns plugin directories into facets, loads and reloads them per plugin, and watches them. A Chord app is
-self-modifying (the owner or an agent edits a plugin while it runs), so this is core machinery, not a dev tool (no
-dev/prod split). It also changes the kernel's `load` and `reload` to per-plugin failure (§4). HTTP and workers are slice
-10, the web page host and the TUI slice 11: 7c builds scripts for every surface and evaluates them on Node; its build
-results are plain data those slices ship.
-
-Read in full before writing code: this spec; `decisions.md` (2026-10-29/30: "Slice 7b's open points, as recommended",
-"A plugin's npm dependencies are bundled", "Per plugin at startup and reload", "Slice 7c's points"); `design.md` (§3
-`load`/`reload`, §16, §18, §21 in full); the 7b brief `slice-7b/book.md` (chapters "A Plugin, File by File", "Building
-and Loading", "Assets and Files", "Performance", "A Mini p2 from Chord"); the two spec reviews; p2's
-`apps/p2/src/hosts/{bundles,plugins}.ts` and `apps/p2/docs/plugin-loading.md` §4.1, §7.1, §8, §9, §14; coding-agent's
-`packages/coding-agent/src/core/package-manager.ts` (dependency installs). Code lives in
-`packages/chord/src/node/plugins/` (Node-only: `fs`, esbuild, `vm`; the kernel stays portable),
-exported as `./next/plugins` when v2 gets its entry point; until then tests import the source.
+**Historical specification.** Dated 2026-10-30. The [plugin loader](../src/node/plugins/README.md) turns directories
+into facets, watches inputs and handles failures per plugin (§4). Node handles file access, bundling and evaluation.
+The kernel stays portable. See [design](design.md) §3, §16, §18 and §21.
 
 ## 1. A plugin on disk
 
@@ -145,7 +132,7 @@ of cross-plugin imports beyond §2's rule.
 
 ## 7. Tests, examples, cost
 
-- One test file per source file; fixture plugins under `test/node/fixtures/plugins/`. Discovery (names, duplicates,
+- Fixture plugins under `test/node/fixtures/plugins/`. Discovery (names, duplicates,
   missing or invalid `package.json`, two files of a kind, contracts-only plugins, symlinks); build (every row of §2's
   table, failures as results, relative source maps and stable digests across two checkout paths, inputs hashed at
   load); evaluation (host packages as the host's instances: `instanceof ChordError` across a plugin; default and named

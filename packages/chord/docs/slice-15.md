@@ -1,19 +1,8 @@
 # Slice 15: grantable members and flags, denials with a message, the commit index, stale holders, lazy queries
 
-Status: built (2026-11-25) on branch `chord-core` (from main), written from the drafts of 2026-11-24
-(`/tmp/primitives/issues/01` to `06`, `/tmp/primitives/chord.md`, decisions of 2026-11-24 items 1 to 5); what the
-build found is §8, the benchmarks `benchmarks.md` "Slice 15". Points the drafts left open are decided here by the builder and marked **(B)**: the owner reviews them.
-Every decision is folded into `design.md` (§5, §6, §7, §22, §23, §10) and listed in `decisions.md` ("Slice 15").
-
-**Read first, in full:** `design.md` (all), `slices.md`, the root `AGENTS.md` section "Chord v2 Code Style"; the
-source: `src/contracts/{declare,contract,history,evolve,accepts,fingerprint,schema}.ts`, `src/host/{admission,attempt,
-members,object,reference,reference-source,reference-events,adapted,staging,named-query}.ts`, `src/remote/{hold,provider,
-remote-object,replica}.ts`, `src/link/{message,binary,text}.ts`, `src/react/hooks.ts`, `src/tui/scope.ts`,
-`src/store/{reads,read,skip,read-plan}.ts`, `src/host/host.ts` (the heartbeat), `src/link/channel.ts`.
-
-**Done when** every test of §7 passes, Chord's suite, `npm run check`, apps/p3's and apps/p2's checks and suites pass
-with no variant left (`grep -rn variant packages/chord/src apps/p3 apps/p2` finds history notes only), and the
-benchmarks of §6 are recorded in `benchmarks.md` before and after.
+**Historical specification.** Built 2026-11-25 on `chord-core`. **(B)** marks choices made during implementation.
+Section 8 records outcomes. See [benchmarks](benchmarks.md), [decisions](decisions.md) under “Slice 15” and
+[design](design.md) §§5–7, §10 and §§22–23.
 
 ## 1. Grantable members and flags replace variants
 

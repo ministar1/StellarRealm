@@ -1,9 +1,9 @@
 # Chord v2: target design
 
-The design of Chord v2 (`packages/chord/src`, the package's root export `@earendil-works/chord`) and of how apps (the playground, p3) use it: **the one current statement of every rule** (owner,
-2026-10-24). Every decision is recorded in the decision log `packages/chord/docs/decisions.md` (the history and the
-reasons, kept complete) and folded into this document in the same commit. Where a rule is built, the slice is named
-(`slices.md`); the code follows this document. It replaces `apps/p2/docs/target-design.md`.
+This document describes the contracts and design of `@earendil-works/chord`. Use the [feature map](slices.md#feature-map)
+to locate the relevant section. Check current signatures and behavior in [src/](../src/) and [examples](../test/examples/).
+The [decision log](decisions.md) explains the tradeoffs. References to p2 and p3 describe the retired Chord applications
+(commits `860f74cc3` and `aecd679dc` respectively). The current sr web launcher uses the coding agent directly.
 
 Marks: everything is decided unless marked **Decision needed** (problem with an example, then options; nothing in such
 a block is settled; section 26 lists them all). **(carried over)** marks behaviour of today's Chord that v2 keeps
@@ -1999,7 +1999,7 @@ whoever read it in between. A throwing derive fails only its member (`broken`). 
   visits per change) sets the documented limit.
 - **The footgun:** a derive that builds new objects for unchanged data makes every commit cost O(size of the value),
   per view, because the diff must compare contents. Unchanged parts must be the same objects as last time.
-- **`mapShared(f)`** (from `@earendil-works/chord` state; it moves into Delta when v2 goes upstream): an identity cache per source element: `f` runs only for new or
+- **`mapShared(f)`** in `src/state/derive.ts` caches results by source identity. `f` runs only for new or
   changed source elements, unchanged ones return their previous result object. With it a list derive costs pointer
   comparisons, not content comparisons:
 
@@ -2489,7 +2489,7 @@ step; state re-holds by itself and `last` keeps steps from being lost or repeate
 
 ### The Questions service
 
-Another pattern (`apps/p2/docs/questions.md`): a shared store with per-principal views (asker: `ask`; viewer: `open`,
+Another pattern is a shared store with per-principal views (asker: `ask`; viewer: `open`,
 `answer`), typed questions (`text`, `select`, `confirm`), policies over a live audience (`first`, `quorum`, `all`),
 reattachment by `key`, deadlines, authorization per question, secrets redacted. Fits tool approval and a question the
 agent asks everyone present. Its store must live in an object (it predates "natives only in objects").
@@ -2774,8 +2774,7 @@ Order: the server, then every running worker by the same rules, then the clients
   `rollout` runs the app's steps in order (server, workers, clients; decision "Slice 7b's open points" (3)). A reload
   control (a button, a CLI, an agent tool) is the app's. One base bundle per surface (host packages and the app runtime)
   is an app's startup optimization, the web's in slice 11.
-- Project plugins, trust, snapshots, scopes and npm/git package installs: `apps/p2/docs/plugin-loading.md` (still the
-  reference for those; not in 7c).
+- Project plugins, trust, snapshots, scopes and npm/git package installs are application concerns outside slice 7c.
 
 ### The plugin model (2026-11-01; slice 12)
 
@@ -3414,7 +3413,7 @@ loop. Chord has no stream type (it would need its own rules for drops, cancellat
 - Durable keeps importing today's Chord's `context`, `delta`, `json`, `output` and `sqlite`; `next/` imports the same
   modules, so `Context`, `Draft` and `JsonValue` are one type. Durable's conversation view, task graph and documents
   are `Watchable`s through Durable's watches (Durable's `WatchHandle` now lives in Chord); Durable adopts and dispatches
-  them synchronously inside the storage's commit (S1, W1; with `StoreStorage` that is the store's commit step), so a derive over a Durable view travels with it. This needs Durable to publish a commit when it adopts it (owner, 2026-10-26; a pi change, upstream first; explainer `durable-observers/`): inside `adopt`, its trackers, telemetry events and internal observers (view mounts, task graph, scheduler, submissions) run, and the host `observeCommits` observers are dispatched in one microtask queued before the observers, so they run before every wait the commit resolves and every abort it queues, but after the storage's synchronous step, never inside Chord's batch; host listeners and watch listeners have no order between them (owner, 2026-10-26). Durable's public primitive for adapters is a synchronous observer, `observeConversation`, `observeTaskGraph`, `observeDoc` (its `advance(call, ctx)` gets a `WatchCall` and runs inside `adopt`: record only, no awaits, no Session calls, no throws); `watchXXX` is built on it for app code. Chord's `self.follow(attach)` (slice 6b D9) is a source over it. Otherwise a derive over two Durable views computes between their frames of one commit. With `StoreStorage`, Durable's `adopt` runs inside the host's batch; the store knows nothing of Durable (no special cases) and needs only its step and flush to stay synchronous. Durable's
+  them synchronously inside the storage's commit (S1, W1; with `StoreStorage` that is the store's commit step), so a derive over a Durable view travels with it. This needs Durable to publish a commit when it adopts it (see the [observer design](durable-observers/book.md)): inside `adopt`, its trackers, telemetry events and internal observers (view mounts, task graph, scheduler, submissions) run, and the host `observeCommits` observers are dispatched in one microtask queued before the observers, so they run before every wait the commit resolves and every abort it queues, but after the storage's synchronous step, never inside Chord's batch; host listeners and watch listeners have no order between them (owner, 2026-10-26). Durable's public primitive for adapters is a synchronous observer, `observeConversation`, `observeTaskGraph`, `observeDoc` (its `advance(call, ctx)` gets a `WatchCall` and runs inside `adopt`: record only, no awaits, no Session calls, no throws); `watchXXX` is built on it for app code. Chord's `self.follow(attach)` (slice 6b D9) is a source over it. Otherwise a derive over two Durable views computes between their frames of one commit. With `StoreStorage`, Durable's `adopt` runs inside the host's batch; the store knows nothing of Durable (no special cases) and needs only its step and flush to stay synchronous. Durable's
   state getters (`documentState`, `viewState`, `taskGraph()`) and the `replicatedState` family are removed (W14). Only
   plain data crosses between Durable and v2 objects.
 - **The harness is an object in the core facet** (base code): a `Harness` `local` object with empty params, so host lifetime (it runs for the worker's whole life,
@@ -3464,7 +3463,7 @@ loop. Chord has no stream type (it would need its own rules for drops, cancellat
   any Durable context: `chord(async (ctx) => …, context)` = `host.root(fn, context)` (host principal; attribution as
   data; references released when `fn` settles; slice 8 D3). No wrapping of
   tools and no p3 `defineTool`. Clients are never reachable this way (they are not addressable): a tool that needs the
-  user goes through an owner's state, e.g. the Questions service (`apps/p2/docs/questions.md`): the model-facing
+  user goes through an owner's state, e.g. the Questions service. The model-facing
   `ask_user` tool and any other tool call `Questions.ask`/`wait`, tabs render the open questions and `answer` them.
   Documented with this example.
 - **Code mode** (a plugin) keeps owning its `pi-codemode` sandbox; its tool entry looks up the current sandbox when
@@ -3477,7 +3476,7 @@ loop. Chord has no stream type (it would need its own rules for drops, cancellat
 
 Adopted in the kernel: host = identity plus incarnation; the loader is an adapter; values independent of the
 transport; durable state only in persisted documents. A Durable Object deployment
-(`apps/p2/docs/research/chord-on-durable-objects.md`) would map a logical host to a DO, compose plugins at build time
+would map a logical host to a DO, compose plugins at build time
 (Workers forbid `eval`), replace the relaying tree with edge routing and use alarms for routines.
 
 > **Decision needed: a Durable Object profile.** Problem: a DO can lose its memory while clients stay connected
@@ -3510,8 +3509,6 @@ transport; durable state only in persisted documents. A Durable Object deploymen
   the data; a plugin's private document is read only by that plugin. Example: subagents mark one-shot and
   cwd-following child conversations in a core per-conversation policy document (`readOnly`, `followsSessionCwd`);
   chat and relocation read it; `ReadOnlyConversations` and `SessionCwdFollowers` go away.
-- **p3 is built next to p2,** fully isolated (`apps/p3`, own data directory), without migrating p2 data; plugins are
-  derived from the functionality map (`apps/p2/docs/p3-functions/`), not ported one to one.
 - **Session lifecycle:** archive retires nothing (stops the worker, ends guest access, closes forwards); a session
   delete removes the whole session (tagged documents, the worker's databases, files, the catalog entry).
 
@@ -3530,7 +3527,7 @@ this document):
 | 24 | a per-type drain override: a host option or fixed (no install watchdog: `reload` takes the app's context, decision "Slice 7b's open points" (4); a restart's old attempt is bounded by `reloadDrainTimeout`; a failing job `finish` backs off 1-60 s and blocks after five failures, decided) | 3 | if a real case needs it |
 | 28 | Astra's circuit breaker (a hard transport-buffer cap plus a stall deadline); the heartbeat is built, the cap was never decided | 3 | if a real case needs it |
 
-Apps (p3), from the functionality map, decided per domain when p3 is designed:
+Historical application questions from p3, outside Chord's scope:
 
 | # | Topic | Problem and options |
 | --- | --- | --- |
@@ -3615,24 +3612,14 @@ const accepted = checkAccepts(NotesV2, {
 
 ## 28. Building: slices
 
-Chord v2 is built in vertical slices; the plan, the feature map (every feature of this document assigned to the slice
-that builds it) and the carry-over of deferred obligations are in `slices.md`. Slice specs (`slice-N.md`) stay as the
-history of how each slice was specified; this document states the current rules. The first layered build (kernel steps
-1-6) was deleted on 2026-10-22 and survives only in git history. Done in pi: `pi-telemetry` (propagation, links,
-metrics, the store interface, the renderer), `chord/context` (`Context.telemetry`), pi-ai and Durable telemetry,
-`chord/telemetry-sqlite` (section 29), Chord's shared `Watch`/`NativeWatch`/`PendingOps`, Delta's `appendText`.
+The [slice plan](slices.md) maps each feature to its original specification. Follow the [repository rules](../../../AGENTS.md)
+for development and testing. The slice records document earlier designs and the failure cases they addressed.
 
-**Rules for every slice** (owner, 2026-10-22): the code follows the root `AGENTS.md` section "Chord v2 Code Style";
-one test file per source file, one `describe` per mechanism, the spec's test list case by case; cost guards through the
-in-memory telemetry adapter (section 30); GC tests for every cache and binding; one or more runnable examples
-(`packages/chord/test/examples/NN-topic.ts`); hot-path slices add a light benchmark script
-(`test/bench/`, by hand) with results in `benchmarks.md`; `npm run check` and the slice's tests before reporting.
-Caches are `WeakMap`s keyed by their owner; no module-level strong caches; no hot-path work no decision asked for. The
-function doing counted work counts it through its context; call sites never count for others; plain totals without
-site labels.
+Caches use `WeakMap`s keyed by their owner. Avoid module-level strong caches. Count work in the function doing it
+through its context, using plain totals without site labels. For hot paths, consult the in-memory telemetry
+adapter, [benchmarks](../test/bench/) and [measurements](benchmarks.md) for the affected operation.
 
-**Testing the core:** every slice spec contains an explicit test list, one group per mechanism with its edge cases,
-tested individually and exhaustively: activation and parked dependencies (the dependency model: unbound requests, waits without timers, wakes on every
+**Core failure cases** include activation and parked dependencies (the dependency model: unbound requests, waits without timers, wakes on every
 change, retry passing on, a dependency failing while live, cycles, the start barrier's first outcomes), revocation over running jobs (R11), compatibility (R6), params
 and arguments for every caller (R7), migration results and old calls on migrated documents (R8, R15), flow control
 (the window per origin, folding, relays forwarding and returning acks), the incarnation fence (R20), the harness start
@@ -3808,8 +3795,8 @@ Chord reports traces, events and metrics through `@earendil-works/pi-telemetry`;
 ## 30. Cost model
 
 As little compute and memory as possible while staying correct; Delta was built for this (its own primitives are
-practically free: `diffRevisions` on shared subtrees 0.018 ms, `applyImmutable` per small change 0.004 ms). Measured
-before/after per hop: `apps/p2/docs/p3-reviews/v2-cost-model.md`.
+practically free: `diffRevisions` on shared subtrees 0.018 ms, `applyImmutable` per small change 0.004 ms).
+See [measurements](benchmarks.md) for the costs of specific operations.
 
 | Hop | Work |
 | --- | --- |

@@ -21,50 +21,23 @@ Eval suites and their fixtures live under `evals/`. Image build files live in `d
 
 ## Run evals
 
-The host smoke eval, on-demand documentation audit, and documentation-lift evals need `PI_PROVIDER` and `PI_MODEL`.
+From the repository root, set `PI_PROVIDER` and `PI_MODEL` to a configured provider and model ID. These evals make real requests and may incur charges. Choose the command for the behavior you want to check.
 
-```bash
-PI_PROVIDER=openai-codex PI_MODEL=gpt-5.6-sol npm run eval -w packages/evals
-```
-
-That runs the host smoke eval, then the documentation comparison. The documentation audit remains explicit because it scans every documentation page. Extra CLI flags after `--` go to `eval:docs` only.
-
-Host smoke only:
-
-```bash
-PI_PROVIDER=openai-codex PI_MODEL=gpt-5.6-sol npm run eval:host -w packages/evals
-```
-
-Documentation audit:
-
-```bash
-PI_PROVIDER=openai-codex PI_MODEL=gpt-5.6-sol \
-  npm run eval:audit -w packages/evals
-```
+| Command | Scope |
+| --- | --- |
+| `npm run eval:host -w packages/evals` | Host smoke suite |
+| `npm run eval:audit -w packages/evals` | Check each Markdown page under `packages/coding-agent/docs/` against the implementation |
+| `npm run eval:docs -w packages/evals` | Compare the coding agent [with and without documentation](#documentation-variants) |
+| `npm run eval -w packages/evals` | Run the host smoke suite, then the comparison. Arguments after `--` go to the comparison only |
 
 ## Run documentation comparisons
 
-From the repository root:
+Comparisons require Docker and a credential for the provider in `<agent-dir>/auth.json` (default `~/.pi/agent/auth.json`). You can pass `--provider` and `--model` together after `--` to override the environment.
 
-```bash
-npm run eval:docs -w packages/evals -- \
-  --provider openai-codex \
-  --model gpt-5.6-sol
-```
+Each variant runs once by default. For repeatability, use `--runs-per-variant` or `PI_EVAL_RUNS_PER_VARIANT`. To compare documentation revisions, run the same cases on both revisions with the same model and settings, then compare the `with_docs` results. The reported lift compares each revision with its own `without_docs` control.
 
-`PI_PROVIDER` and `PI_MODEL` provide the same defaults. Both values are required.
-
-The default is one run per variant. Increase repetitions explicitly when measuring stability:
-
-```bash
-npm run eval:docs -w packages/evals -- \
-  evals/extensions.docs.eval.ts \
-  --runs-per-variant 5
-```
-
-`PI_EVAL_RUNS_PER_VARIANT=5` is equivalent. Vitest filters are applied during discovery:
-
-```bash
+```sh
+npm run eval:docs -w packages/evals -- evals/extensions.docs.eval.ts --runs-per-variant 5
 npm run eval:docs -w packages/evals -- -t "adds the model"
 ```
 

@@ -1,9 +1,7 @@
-# Slice 2: failures and natives (spec, for the owner's approval)
+# Slice 2: failures and natives
 
-Status: **approved (owner, 2026-10-22)**, after Astra's and Fable's spec reviews. The single source for building slice 2, together with the feature map in `slices.md`
-(entries assigned to slice 2), `design.md` read in full (most relevant: §3 timeouts, §6 lifecycle and failures, §7
-references, §13 natives, §21 start barrier), the decision log, the carry-over (L4 section) and the root `AGENTS.md`
-style section. Builds on slice 1 (`src/state`, `documents`, `host`, committed `d8f5e67e6`) and L1.
+**Historical specification.** Approved 2026-10-22. Built on L1 and slice 1 (`d8f5e67e6`). See [design](design.md)
+§3 for timeouts, §§6–7 for lifecycle and references, §13 for natives and §21 for startup.
 
 ## What an app can do after this slice
 

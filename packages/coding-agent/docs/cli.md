@@ -2,7 +2,7 @@
 
 # Command Line
 
-This page documents Pi's built-in command-line commands and options. Run `pi --help` or append `--help` to a command for the exact interface in your installed version. The top-level help also includes options registered by loaded extensions.
+With the [StellarRealm launcher](quickstart.md), use `sr` in place of `pi` in these examples. Run `sr --help` to include options from loaded extensions, or append `--help` to a command for its exact interface.
 
 ```sh
 pi [options] [--] [@files...] [messages...]
@@ -129,7 +129,7 @@ See [Settings](settings.md#tools) for configuring the default tool selection.
 - `-nt`, `--no-tools`<br>
   Starts with all built-in, extension, custom, and MCP tools disabled.
 
-Default enabled tools are `read`, `bash`, `edit`, `write`, `grep`, `find`, and `codemode`, unless `defaultTools` changes them. `--tools` with plain names replaces the whole selection, so name every tool you want. Like `defaultTools`, it also accepts a list of only `+name` and `-name` entries, which adds tools to or removes them from the default selection: `pi --tools +codemode,-write` keeps the other default tools, enables `codemode`, and disables `write`. These entries take exact tool names, not `*` patterns; use `--exclude-tools` to disable tools by pattern. Plain names and `+name`/`-name` entries cannot be mixed. `/reload` enables tools newly added to `defaultTools`, but a tool removed with `-name` stays removed.
+New CLI sessions enable `read`, `bash`, `edit`, `write`, `grep`, `find`, and `codemode` by default. For example, `pi --tools +ls,-write` adds `ls` and removes `write`. Use exact names with `+` and `-` and never mix them with plain names. Use `--exclude-tools` to disable tools by pattern. `/reload` enables tools newly added to `defaultTools`, but a tool removed with `-name` stays removed.
 
 <a id="mcp-tools"></a>
 
@@ -152,16 +152,18 @@ The MCP resource tools (`list_mcp_resources`, `list_mcp_resource_templates`, `re
 | `find` | Find paths using glob patterns |
 | `ls` | List directory contents |
 
-Built-in extensions add two more tools. Codemode is enabled by default; the MCP extension turns them on when an MCP server needs them (see [MCP](mcp.md#control-tool-exposure)). To enable them yourself, name them in `--tools` or `defaultTools`.
+[MCP](mcp.md#control-tool-exposure) can activate `codemode` and `tool_search` based on server configuration. [Visual previews](visual-preview.md) require a trusted local project and an image-capable model.
 
 | Built-in extension | Purpose |
 |---|---|
 | `codemode` | Run JavaScript that calls the other tools, for example in parallel with `Promise.allSettled`; only the script's output reaches the model |
 | `tool_search` | Search tools that are not declared to the model (`codemode` and `deferred` exposure, such as MCP tools) and declare the matches for the next call |
+| `screenshot_web` | Capture a local development page in a desktop browser viewport |
+| `preview_pdf` | Render a page of a PDF in the current project |
 
 ### Configure codemode
 
-To disable `codemode` for every session, remove it from the default tools in `~/.pi/agent/settings.json` or a project's `.pi/settings.json`:
+To remove `codemode` from the initial tool selection, set `defaultTools` in `~/.pi/agent/settings.json` or a project's `.pi/settings.json`:
 
 ```json
 {
@@ -169,7 +171,7 @@ To disable `codemode` for every session, remove it from the default tools in `~/
 }
 ```
 
-To re-enable it for one invocation, use `--tools`:
+If you use MCP, also [prevent automatic activation](mcp.md#control-tool-exposure) in `mcp.json`. To re-enable the tool for one invocation, use `--tools`:
 
 ```sh
 pi --tools +codemode

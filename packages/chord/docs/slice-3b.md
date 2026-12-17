@@ -1,10 +1,7 @@
-# Slice 3b: surviving drops (spec, for the owner's approval)
+# Slice 3b: surviving drops
 
-Status: **approved (owner, 2026-10-22)**, after Astra's and Fable's spec reviews. Guiding rule (owner): simple, fast,
-correct. The single source for building 3b, together with the feature map in `slices.md` (entries assigned to 3b),
-`design.md` read in full (most relevant: §3 links, recovery and timeouts, §4, §6, §7 references, §8, §19, §22), the
-decision log, the carry-over (L4, L5, L6) and the root `AGENTS.md` style section. Builds on L1 and slices 1, 2 and 3a
-(`76b32ed2d`).
+**Historical specification.** Approved 2026-10-22, based on `76b32ed2d`. See [design](design.md) §3 for links,
+recovery and timeouts, §§4, 6–8 for principals, objects and references, §19 for presence and §22 for the wire.
 
 ## What an app can do after this slice
 
@@ -186,8 +183,8 @@ built.
 
 ## Decided with the owner (2026-10-22)
 
-`ref.state` is a `NativeWatchable<RefState>` (the `NativeWatchable` interface joins `Watchable` in `src/watch.ts`,
-upstream first); remote retries use two new messages, `retry { hold }` and `loading { hold }`; parked calls wait at most
+`ref.state` is a `NativeWatchable<RefState>` (the `NativeWatchable` interface joins `Watchable` in `src/watch.ts`).
+Remote retries use two new messages, `retry { hold }` and `loading { hold }`; parked calls wait at most
 `readyTimeout` (no third host timeout); a re-hold replaces each member with `[["r", value]]`; C8 (`state: false`) is
 cut; `connect` may be called again once the previous parent link has closed; `host.root` moves to slice 8.
 

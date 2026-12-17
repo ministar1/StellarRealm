@@ -1,12 +1,7 @@
 # Security Policy
 
-This document should guide you about understanding the security concept behind
-Pi and also where the boundaries are.
-
-In general Pi is a coding agent that runs locally within the security boundary
-of the user that is running it.  It's the responsibility of the user to monitor
-its operations or to contain it within a container, virtual machine or other
-Sandbox solution.
+StellarRealm runs Pi locally with the permissions of the account that starts it.
+Monitor its actions or isolate it in a container, virtual machine, or sandbox.
 
 Pi treats the local user account and files writable by that account as inside
 the same trust boundary as the Pi process itself.  If an attacker can modify files
@@ -16,10 +11,9 @@ Reports that depend on such prior local write access are not security
 vulnerabilities unless they demonstrate how Pi grants that write access or crosses
 an operating-system privilege boundary.
 
-Pi relies on users installing trustworthy extensions and loading trustworthy
-skills and only to use pi within trusted repositories.  This is because files
-like `AGENTS.md` or instructions in comments can be used to prompt inject the
-coding agent trivially and this cannot be protected against.
+Use trusted repositories, extensions and skills. Project instructions such as
+`AGENTS.md` and comments in files can influence the agent. See the
+[security guide](packages/coding-agent/docs/security.md) for project trust and isolation.
 
 ## Reporting a Vulnerability
 
@@ -45,7 +39,7 @@ This policy covers the code in this repository and distributions published by it
 - Behavior of pi extensions or skills installed by the user
 - Risks from working in untrusted repositories
 - Risks from installing untrusted extensions, skills, packages, or tools
-- Isuses caused by non trustworthy MITM proxies
+- Issues caused by untrusted MITM proxies
 - Public internet exposure of a Pi installation
 - Prompt injection attacks
 - Exposed secrets that are third-party/user-controlled credentials

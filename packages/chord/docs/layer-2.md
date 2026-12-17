@@ -1,14 +1,8 @@
-# L2: watchables and derives (spec, for the owner's approval)
+# L2: watchables and derives
 
-Status: **superseded (owner, 2026-10-22)**: the L2 code built from this spec was discarded (too much generic
-machinery for callers that did not exist yet: nodes, sinks, deliveries, publications) and the build switched to
-vertical slices (`slices.md`). Still valid: the section "Decided while specifying" below, and Chord's shared watch
-handle (`src/watch.ts`). Everything else here is background only; do not implement from it.
-
-Original status: approved; open points decided (below). The single source for implementing L2; every rule comes from the decision log
-(`packages/chord/docs/decisions.md`: "Watchable and one watch API", W1, W2, W3, W4, W12, W14, Q14, R23, R24,
-"Changing contributions, `self.writable`", "Cost counters") unless marked **Decision needed**. Code style: the section
-"Chord v2 Code Style" of the root `AGENTS.md`.
+**Superseded on 2026-10-22.** L2 introduced abstractions before they had callers. Its code was discarded in favor
+of [vertical slices](slices.md). The shared watch handle (`src/watch.ts`) and the decisions under “Decided while
+specifying” survived. See [decisions](decisions.md) for W1–W4, W12, W14, Q14, R23 and R24.
 
 ## What L2 is
 
@@ -177,7 +171,7 @@ object and `diffRevisions` emits one op. The cache is a `WeakMap` from source el
 - Mutating a value in place breaks every consumer silently (immutable by convention).
 - Async work in a derive is impossible by design; it belongs in a routine (L8) writing an in-memory document.
 
-## Tests (one group per mechanism, every case)
+## Test scenarios
 
 - Publication: several sources in one publication reach a watch as consecutive frames and a sink as one batch;
   publication numbers increase; setting outside `publish` throws.
@@ -207,7 +201,7 @@ Target: about 500 source lines, tests excluded.
 - **Watchable state is JSON only.** No bytes in documents, derives, reference members or any watchable value; bytes
   appear only in method arguments and results (passed whole, carried as raw byte segments by L6) and in chunked
   transfers. Delta stays JSON-only. Supersedes W4's "JSON plus bytes" for watchables.
-- **`mapShared` lives in `next/watch/`** for now; it moves into Delta when v2 goes upstream.
+- **`mapShared`** was proposed for Delta and now lives in `src/state/derive.ts`.
 - **C10 rejected:** `constant` (JSON `Watchable`) and `writable` (`NativeWatchable`) stay two, because Q14 needs the
   kind distinction.
 - **One publication per host** (`createPublication()`, created by the host and passed to every source, derive and

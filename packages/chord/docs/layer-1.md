@@ -1,9 +1,7 @@
 # L1: data and contracts (spec)
 
-Status: **approved (owner, 2026-10-22)**, rewritten 2026-10-22 as the single source for a from-scratch implementation
-(the first implementation was discarded for code quality). Every rule here is decided; the decision log
-(`packages/chord/docs/decisions.md`) has the reasons. Code style: the section "Chord v2 Code Style" of the root
-`AGENTS.md`.
+**Historical specification.** L1 was rewritten on 2026-10-22 after the first implementation was discarded.
+See [decisions](decisions.md) for the rationale and [design](design.md) for current contracts.
 
 ## What L1 is
 
@@ -277,7 +275,7 @@ count for others. Tests assert them per hop with the in-memory telemetry adapter
 - Mappings are direct: when version 3 arrives, every still-accepted version's mappings are updated (compose step
   functions: `(old) => v2to3(v1to2(old))`).
 
-## Tests (one group per mechanism, every case)
+## Test scenarios
 
 - Contracts: every declaration check with its error path; D11 (kind and signature across variants, at runtime and
   in the types); closed arguments (nested, raw `Type.Object`, records allowed, edits checked, state not checked);

@@ -1,14 +1,10 @@
 # Suspendable work in pi-durable
 
-Status: draft, fifth revision, 2026-11-09. Nothing here is built. It extends
-`packages/durable/docs/spec.md` (cited as "spec §n") and records the
-decisions the owner made in review on 2026-11-09. The third and fourth
-revisions were reviewed adversarially by gpt-6-astra, gpt-6.1-sol, and
-claude-opus-5-5 against spec.md and the code; this revision folds in their
-confirmed findings (section 14). The explainer `book.md` (built as `index.html`) follows this
-file. How plugins compose hooks, order them, and build approvals, quotas, and
-similar policies on these primitives is the host's design (p2, p3), not
-Durable's (section 9).
+Historical proposal, fifth revision, 2026-11-09. The [explainer](book.md) and the
+review notes in section 14 describe the original design. For current behavior see
+[signals](../spec.md#57-signals) and [tools and hooks](../spec.md#7-extensions-hooks-tools-and-system-prompt)
+in the Durable specification (cited as "spec §n"). References to p2 describe the
+retired prototype at commit `860f74cc3`.
 
 ## 1. Problem
 
@@ -843,8 +839,8 @@ other exit (abort, restart limit, scheduler fault or orphaning) settles the
 inputs `done` with `run.yield.answer` and records no `runFailure`; the
 scheduler's cleanup reads `run.yield` for that.
 
-**`onYield` tasks and `afterRun` tasks are different moments** (the owner keeps
-both; p3's account): `onYield` tasks decide whether the answer stands, while
+**`onYield` tasks and `afterRun` tasks run at different times.**
+`onYield` tasks decide whether the answer stands, while
 the inputs are still open, so `Submission.wait()`, `notify`, and every caller
 waiting on the run see only an answer that passed them; one decider wins, and
 it can send the agent back to work in the same run. `afterRun` tasks act on an
@@ -908,11 +904,9 @@ passes a park through unchanged.
   gains an overload; `defineTool`, `ToolRegistration`, and `ToolExecutionApi`
   gain a checkpoint type parameter with a default; `HookApi` gains
   `readSignal` and `now()`; `RunEndTask`/`runEndTask` (1.5.0) are renamed
-  `HookTask`/`hookTask` (callers of `afterRun` hooks rename one import). In p2: `apps/p2/src/runtime/tool-access.ts` annotates
-  `Promise<ToolExecutionResult>`; `web/transcript.ts` passes `slot.status` into
-  its `ToolStatus`; `activity/model.ts` and `web/transcript.ts` test only
-  `pending` and `running`, so a parked call would read as not busy until they
-  handle `sleeping` and `waiting`.
+  `HookTask`/`hookTask` (callers of `afterRun` hooks rename one import).
+  Transcript and activity views that check only `pending` and `running`
+  would show a parked call as idle until they handle `sleeping` and `waiting`.
 - **Behavior:** `durationMs` reports the whole span; registry publications and
   open wake calls parked at `call`.
 - **Versions:** `pi.tool` 4, `pi.generation` 3. No SQLite schema change.

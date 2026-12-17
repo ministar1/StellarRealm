@@ -1,20 +1,8 @@
 # Slice 10: HTTP and workers (spec)
 
-Status: **built** (2026-10-31; build reviews by Fable, Opus, Astra and Sol, security audits by Fable, Opus and Astra, four fix rounds with rechecks; the shape after the fix rounds is in §2, §3 and design §23). Approved by the owner (2026-10-30: "just build it"; D1-D12, D10b, round 1's R1-R6 and round 2's Q1-Q6 in the
-decision "Slice 10's points"; spec reviews round 1 by Fable and Opus, `/tmp/s10-spec-review-{fable,opus}.md`, round 2
-by Fable, Opus, Astra and Sol, `/tmp/s10-spec-review2-*.md`, folded in).
-Slice 10 builds two Node components of the app kit (decision "Slice 7b's open points" (6)): `chord/http` (the
-server's HTTP and WebSocket entry, routes contributed by plugins through a registry, responses as descriptions) and
-`chord/workers` (a worker process per host address, started on demand, stopped when idle, its plugins shipped from
-the server). Both live in `packages/chord/src/node/` (Node-only); the kernel stays portable. The web page host and
-the TUI are slice 11, telemetry slice 9.
-
-Read in full before writing code: this spec; `decisions.md`; `design.md` (§3 hosts, routes, `host.activity`, §17,
-§18, §21 "Loading plugins and the reload loop", §23 in full); `slices.md`; `slice-7c.md` and
-`src/node/plugins/README.md`; the 7b brief `slice-7b/book.md` (chapters "Assets and Files", "HTTP", "A Mini p2
-from Chord"); p2's `src/hosts/server.ts`, `src/runtime/server.ts`, `src/hosts/worker.ts`, `src/hosts/socket-limits.ts`,
-`src/hosts/principals.ts`, `plugins/files/server.ts`, `plugins/terminals/server.ts`, `plugins/radius/server.ts`; Chord
-v1's `src/manager.ts` (`processLock`, `forkDriver`, `createHostManager`, `childControl`; v1 has since been deleted).
+**Historical specification.** Built 2026-10-31. Sections 2–3 document how the Node app kit added plugin HTTP and
+WebSocket routes and on-demand workers. Section 1 refers to the retired p2 prototype. See [design](design.md) §23,
+[HTTP](../src/node/http/README.md) and [workers](../src/node/workers/README.md).
 
 ## 1. What p2 has, and what moves into Chord
 
@@ -254,7 +242,7 @@ channel component (D6); telemetry spans for requests (slice 9).
 
 ## 7. Tests, examples, cost
 
-- One test file per source file. HTTP: listening before the publication (a request waits, then is served; 503 past
+- HTTP: listening before the publication (a request waits, then is served; 503 past
   `readyTimeout`); the router resolved once; `Host` (loopback forms, allowed from the option and from a writable
   contribution changing at runtime) and `Origin` checks; anonymous requests (`ctx.principal` undefined on a server with
   a principal); authentication per request and upgrade; throwing hooks; patterns, decoding, precedence, `HEAD`, 404;

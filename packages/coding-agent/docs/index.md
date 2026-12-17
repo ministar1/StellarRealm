@@ -1,8 +1,8 @@
-# Pi
+# StellarRealm
 
-Pi is an extensible AI agent that works from your terminal. Give it a goal and a working folder, and it can inspect files, run commands, edit content, and work through multi-step tasks.
+StellarRealm is an independently maintained fork of Pi. Start `sr` in your project to inspect files, run commands and edit code. Use `sr --web` or `/web` to open the same session in a desktop browser.
 
-Use Pi for software development, research notes, writing projects, data files, or hobby work. You can use Pi as is, prompt it to adapt itself to your workflow, or build other applications powered by Pi using the SDK.
+Use `sr` for the `pi` command in these examples. Package names and `.pi` configuration paths stay the same.
 
 ## Start using Pi
 

@@ -1,8 +1,7 @@
 # Group commit for the Durable Session
 
-Status: design, revision 2 (after three reviews). Branch `durable-perf` (worktree `~/pi-perf` on slayer), on top of the
-uncommitted prerequisites (record cache, conversation tails, kept context ranges advanced at publish, task-document
-index, deferred tool-slot `running` and generation attempt). Read `docs/spec.md` §1, §4, §4.1, §5, §8, §10.1 alongside.
+Historical design, revision 2. For the current guarantees, see
+[transactions](spec.md#4-transactions-and-storage-ownership) and the [storage contract](spec.md#10-storage-contract).
 
 ## 1. Problem
 
@@ -104,7 +103,7 @@ Objects' SQL API does not allow them).
   against the state the earlier batches left), and only then its writes. A refusal stops issuing writes; the transaction
   commits the prefix. An error of IndexedDB itself (a `DOMException`, or a failed request or transaction without an
   error, also as a check's cause) aborts the transaction: the call rejects with nothing stored.
-- StoreStorage (p3's primary storage): one series of the Chord store's commit queue per call
+- StoreStorage: one series of the Chord store's commit queue per call
   (`ChordStore.commitSeries`): one backend transaction for all batches, one seq and one outbox commit per batch, the
   store's metadata (`last_seq`, `next_id`) written once per call. A batch's `DurableCommit.check(step)` (ids,
   documents, copies through the step's reader, so it sees the earlier batches; the same reads a single commit makes)

@@ -1,8 +1,7 @@
-# Chord: admission before the factory (design, PROPOSED)
+# Chord: admission before the factory
 
-Status: proposed 2026-11-13 by the p3 session, after a first review by Opus, Astra, Sol and Fable 5.2 (their reports:
-`/home/badlogic/chord-notes/research/p3-people-2026-11-13/admission-review-*.md`). Not built. It changes design.md §6
-(activation), §7 ("there is no async activation guard"), §16 (`serve` options), §19 (presence) and §21 (staging).
+**Historical proposal, 2026-11-13.** [Slice 14](../slice-14.md) introduced admission with a value.
+[Slice 15](../slice-15.md) replaced variants with grantable members and flags. See [design](../design.md) §6 for the current model.
 
 ## 0. Revision (owner, 2026-11-14): the admission hands the factory its data
 

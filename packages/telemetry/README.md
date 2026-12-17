@@ -37,9 +37,7 @@ Applications can use the in-memory reference or provide an adapter for OpenTelem
 
 ## Installation
 
-```bash
-npm install @earendil-works/pi-telemetry
-```
+For this fork, [install the local package](https://github.com/ministar1/StellarRealm#local-packages) `@earendil-works/pi-telemetry`.
 
 ## Telemetry Concepts
 
@@ -599,7 +597,7 @@ npm test
 npm run build
 ```
 
-Repository-wide type checking, formatting, linting, and smoke checks run with:
+From the repository root, run type checking, formatting, linting, and smoke checks with:
 
 ```bash
 npm run check
