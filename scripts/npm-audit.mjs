@@ -12,7 +12,8 @@ const severities = ["info", "low", "moderate", "high", "critical"];
 /** @type {Record<string, { package: string; reason: string }>} */
 const acceptedAdvisories = {};
 
-const result = spawnSync("npm", ["audit", "--omit=dev", "--json"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+// npm is a .cmd shim on Windows. Keep the shell command constant.
+const result = spawnSync("npm audit --omit=dev --json", { shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 if (result.error) {
 	throw result.error;
 }
