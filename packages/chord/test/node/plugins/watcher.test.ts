@@ -232,7 +232,8 @@ describe("the watcher, fix round 1", () => {
 describe("the watcher and links", () => {
 	it("survives a link loop created under a root (its stat never escapes the callback) and still marks it (Sol)", async () => {
 		const { root, watcher } = await watched();
-		await symlink("loop", join(root, "a", "loop"));
+		const loop = join(root, "a", "loop");
+		await symlink(loop, loop, "junction");
 		await vi.waitFor(() => expect(watcher.value).toMatchObject({ dirty: ["@test/a"] }), { timeout: 5_000 });
 		watcher.close();
 	});
@@ -313,15 +314,19 @@ describe("base code compared with what the running bases read (p3 step 0a)", () 
 	it("watches a base directory removed and recreated, and compares its files", async () => {
 		const parent = await realpath(await tempRoot());
 		const base = join(parent, "app");
-		await writeFiles(base, { "core.ts": "v1", "sub/inner.ts": "inner" });
+		const files = { "core.ts": "v1", "sub/inner.ts": "inner" };
+		await writeFiles(base, files);
 		const watcher = new PluginWatcher(
 			{ roots: [], base: [base], kinds: KINDS, failed: () => {} },
 			new Batch(() => {}, undefined),
 		);
 		await settleFileEvents();
-		await rename(base, join(parent, "moved"));
+		// Windows cannot rename a directory with watched descendants.
+		if (process.platform === "win32") await rm(base, { recursive: true });
+		else await rename(base, join(parent, "moved"));
 		await baseIs(watcher, true);
-		await rename(join(parent, "moved"), base);
+		if (process.platform === "win32") await writeFiles(base, files);
+		else await rename(join(parent, "moved"), base);
 		await baseIs(watcher, false);
 		// Watched again: an edit after it came back is seen, in a subdirectory too.
 		await writeFile(join(base, "sub", "inner.ts"), "edited");
@@ -345,7 +350,8 @@ describe("base code compared with what the running bases read (p3 step 0a)", () 
 		watcher.recordBase(new Map([[file, hashOf("v1")]]));
 		await settled();
 		expect(watcher.value).toMatchObject({ base: false });
-		await rename(join(root, "parent"), join(root, "moved"));
+		if (process.platform === "win32") await rm(join(root, "parent"), { recursive: true });
+		else await rename(join(root, "parent"), join(root, "moved"));
 		await baseIs(watcher, true);
 		await writeFiles(join(root, "parent", "child"), { "entry.ts": "v2" });
 		await settled();

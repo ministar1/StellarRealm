@@ -91,7 +91,7 @@ describe("discovery", () => {
 		const elsewhere = await tempRoot();
 		const root = await tempRoot();
 		const dir = await writePlugin(elsewhere, "linked", "@test/linked", { "worker.ts": "" });
-		await symlink(dir, join(root, "link"));
+		await symlink(dir, join(root, "link"), "junction");
 		const { plugins } = await discoverPlugins([root], { kinds: KINDS }, context);
 		expect(plugins.map((each) => [each.name, each.dir])).toEqual([["@test/linked", await realpath(dir)]]);
 		expect(plugins[0]!.facets).toEqual({ worker: join(await realpath(dir), "worker.ts") });
@@ -144,7 +144,7 @@ describe("discovery: packages and their chord.plugins manifests (slice 12 §2)",
 		const { plugins, problems } = await discoverPlugins([root], { kinds: KINDS }, context);
 		expect(problems).toEqual([]);
 		const real = await realpath(root);
-		expect(plugins.map(({ name, dir }) => [name, dir.slice(real.length + 1)])).toEqual([
+		expect(plugins.map(({ name, dir }) => [name, dir.slice(real.length + 1).replaceAll("\\", "/")])).toEqual([
 			["@bob/notes", "bob/notes"],
 			["@bob/p1", "bob/deep/a/b/p1"],
 			["@bob/search", "bob/extra/search"],
@@ -181,7 +181,7 @@ describe("discovery: packages and their chord.plugins manifests (slice 12 §2)",
 		const { plugins, problems } = await discoverPlugins([root], { kinds: KINDS }, context);
 		const real = await realpath(root);
 		expect(plugins).toEqual([]);
-		expect(problems.map(({ path, error }) => [path.slice(real.length + 1), error])).toEqual([
+		expect(problems.map(({ path, error }) => [path.slice(real.length + 1).replaceAll("\\", "/"), error])).toEqual([
 			["a", "package.json: chord.plugins is not a list of plugin folders"],
 			["b", "package.json: chord.plugins lists no plugin folder"],
 			["c", 'package.json: chord.plugins "../a" leaves the package'],

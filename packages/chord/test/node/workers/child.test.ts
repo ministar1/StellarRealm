@@ -2,12 +2,11 @@
 // esbuild, so a forked worker does not pay for the server's worker base build.
 
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 describe("the child entry's imports", () => {
 	it("loads no esbuild: a worker importing workerMain and processLock never imports it", () => {
-		const child = fileURLToPath(new URL("../../../src/node/workers/child.ts", import.meta.url));
+		const child = new URL("../../../src/node/workers/child.ts", import.meta.url).href;
 		// A hook refusing esbuild, then the child entry imported.
 		const script = [
 			'import { registerHooks } from "node:module";',

@@ -499,8 +499,8 @@ describe("a stall of the server (slice 15 §4)", () => {
 		holds: number,
 	) {
 		// Under /tmp, not tmpdir(): a deep TMPDIR (macOS, test.sh) pushes the socket path past sun_path's 104 bytes.
-		const directory = mkdtempSync("/tmp/chord-stall-");
-		const path = join(directory, "server.sock");
+		const directory = process.platform === "win32" ? undefined : mkdtempSync("/tmp/chord-stall-");
+		const path = directory ? join(directory, "server.sock") : `\\\\.\\pipe\\chord-stall-${process.pid}-${Date.now()}`;
 		const server = fork(
 			fileURLToPath(new URL("./fixtures/stall.ts", import.meta.url)),
 			["serve", path, String(heartbeat.ping), String(heartbeat.close)],
@@ -539,7 +539,7 @@ describe("a stall of the server (slice 15 §4)", () => {
 		const close = async (): Promise<void> => {
 			for (const host of hosts) await host.close(context);
 			server.kill();
-			rmSync(directory, { recursive: true, force: true });
+			if (directory) rmSync(directory, { recursive: true, force: true });
 		};
 		return { hosts, path, answer, command, shown, errors, meter, close };
 	}

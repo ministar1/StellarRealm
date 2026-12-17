@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +15,8 @@ function createInheritedStdioCommand(pidFile: string): string {
 		'node -e "' +
 		"const fs=require('fs');" +
 		"const {spawn}=require('child_process');" +
-		"const child=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'inherit',detached:true});" +
+		// Inherit the handles under test without keeping the test directory open as the child's cwd.
+		"const child=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{cwd:require('os').tmpdir(),stdio:'inherit',detached:true});" +
 		"fs.writeFileSync(process.argv[1], String(child.pid));" +
 		"child.unref();" +
 		"console.log('child-exiting');" +
@@ -33,7 +33,7 @@ function cleanupDetachedChild(pidFile: string): void {
 	const pid = Number.parseInt(readFileSync(pidFile, "utf-8").trim(), 10);
 	if (Number.isFinite(pid) && pid > 0) {
 		try {
-			execFileSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
+			process.kill(pid, "SIGKILL");
 		} catch {
 			// Process may have already exited.
 		}

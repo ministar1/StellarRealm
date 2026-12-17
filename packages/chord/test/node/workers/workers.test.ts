@@ -12,7 +12,6 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { withAbortSignal } from "../../../src/context/index.ts";
 import { arr, local, method, obj, str } from "../../../src/contracts/index.ts";
@@ -40,7 +39,7 @@ function listed(hosts: readonly RolloutHost[]) {
 }
 
 /** The process lock module, for a process that takes a lock and is killed holding it. */
-const LOCK_MODULE = fileURLToPath(new URL("../../../src/node/workers/lock.ts", import.meta.url));
+const LOCK_MODULE = new URL("../../../src/node/workers/lock.ts", import.meta.url).href;
 
 /** The state entry of `id`. */
 const stateOf = (state: unknown, id: string) =>
@@ -402,7 +401,8 @@ describe('stale lock files (macOS, the BSDs; decision "Stale lock files are clea
 			"-e",
 			script,
 		]);
-		expect(killed.signal).toBe("SIGKILL");
+		if (process.platform === "win32") expect(killed.status).toBe(1);
+		else expect(killed.signal).toBe("SIGKILL");
 		const notes = server.hold(Notes, { id: "S1" }, context);
 		await until(() => notes.state.value.kind === "live");
 		expect(stateOf(workers.state.value, "S1")?.status).not.toBe("failed");
@@ -549,7 +549,8 @@ describe("the rollout step (§4)", () => {
 		const built = await plugins.build(plugins.state.value.dirty, context);
 		// Both workers block their event loops: their reloads wait; S1 is stopped meanwhile, S2 crashes before reading it.
 		const first = await server.get(Control, { id: "S1" }, context);
-		await first.block(400, context);
+		// Keep S1 blocked past shutdown's grace so it cannot acknowledge the queued reload before exiting.
+		await first.block(20_000, context);
 		await control.blockThenCrash(400, context);
 		// Their event loops are blocked once their timers ran.
 		await new Promise((resolve) => setTimeout(resolve, 50));
@@ -564,7 +565,7 @@ describe("the rollout step (§4)", () => {
 		]);
 		expect(plugins.state.value.dirty).toEqual(["@test/notes"]);
 		for (const ref of [one, first, control]) ref.release();
-	});
+	}, 15_000);
 
 	it("a worker starting during it gets the new set: a start after the rollout loads it", async () => {
 		const { server, workers, plugins, label } = await fleet();
@@ -867,7 +868,7 @@ describe("a worker's exit (decision \"A worker's exit is published after its lin
 		expect(journal.lines.value).toEqual([]);
 		journal.release();
 		control.release();
-	});
+	}, 15_000);
 
 	it("a commit a report queued in the store before the exit lands before the exit is published; until then the state shows the worker and nothing starts", async () => {
 		const store = await memoryStore();

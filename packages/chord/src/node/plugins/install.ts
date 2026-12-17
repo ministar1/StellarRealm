@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rename, rm, rmdir, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import type { Context } from "../../context/index.ts";
 import { isPluginName } from "../../host/staging.ts";
 import { discoverPackage, discoverPlugins, type Plugin, type PluginRoot } from "./discover.ts";
@@ -181,9 +181,18 @@ async function checkPackage(
 }
 
 /** The npm command of `options`. */
-function npmCommandOf(options: InstallOptions): readonly [string, ...string[]] {
+export function npmCommandOf(options: InstallOptions): readonly [string, ...string[]] {
 	const [command, ...prefix] = options.npmCommand ?? ["npm"];
 	if (command === undefined) throw new Error("npmCommand is empty");
+	// Windows ships npm.cmd. Run npm's JS entry with Node so package specs never pass through a shell.
+	if (process.platform === "win32" && command === "npm") {
+		const cli = process.env.npm_execpath;
+		const npm =
+			cli && basename(cli) === "npm-cli.js"
+				? cli
+				: join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+		return [process.execPath, npm, ...prefix];
+	}
 	return [command, ...prefix];
 }
 
@@ -250,6 +259,12 @@ async function unpack(
 	const tarball = Array.isArray(output) ? output[0] : output[name];
 	if (tarball === undefined) throw new Error(`${what}: packed nothing`);
 	await mkdir(dir);
-	const file = join(packed, basename(tarball.filename));
-	await run("tar", ["-xzf", file, "--strip-components=1", "-C", dir], packed, context, `extracting ${name}`);
+	// A drive letter in the archive argument is a remote host to GNU tar.
+	await run(
+		"tar",
+		["-xzf", basename(tarball.filename), "--strip-components=1", "-C", relative(packed, dir).replaceAll("\\", "/")],
+		packed,
+		context,
+		`extracting ${name}`,
+	);
 }

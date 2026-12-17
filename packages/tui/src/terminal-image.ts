@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
+import { isAbsolute, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { TerminalColorMode } from "./colors.ts";
 import { visibleWidth } from "./utils.ts";
@@ -820,9 +820,10 @@ export function hyperlink(text: string, url: string): string {
 
 /** Shorten home-prefixed absolute paths to ~/... for compact display. */
 function shortenImagePath(filename: string): string {
-	const home = homedir();
-	if (home && (filename === home || filename.startsWith(`${home}/`) || filename.startsWith(`${home}\\`))) {
-		return `~${filename.slice(home.length)}`;
+	const home = homedir().replaceAll(sep, "/");
+	const path = filename.replaceAll(sep, "/");
+	if (home && (path === home || path.startsWith(`${home}/`))) {
+		return `~${path.slice(home.length)}`;
 	}
 	return filename;
 }

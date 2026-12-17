@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APP_NAME, CONFIG_DIR_NAME, ENV_AGENT_DIR } from "../src/config.ts";
 import type { SessionManager } from "../src/core/session-manager.ts";
@@ -117,17 +117,19 @@ describe("formatResumeCommand", () => {
 
 	it("includes a non-default agent dir, which the environment would not carry to a resumed process", () => {
 		setStdoutIsTTY(true);
-		process.env[ENV_AGENT_DIR] = "/tmp/custom-pi-agent";
+		const agentDir = resolve("/tmp/custom pi agent");
+		const sessionDir = join(agentDir, "sessions");
+		process.env[ENV_AGENT_DIR] = agentDir;
 		const sessionFile = createTempFile();
 		const sessionManager = createSessionManager({
 			sessionFile,
 			sessionId: "test-session",
-			sessionDir: "/tmp/custom-pi-agent/sessions",
+			sessionDir,
 			usesDefaultSessionDir: false,
 		});
 
 		expect(formatResumeCommand(sessionManager)).toBe(
-			`${APP_NAME} --agent-dir /tmp/custom-pi-agent --session-dir /tmp/custom-pi-agent/sessions --session test-session`,
+			`${APP_NAME} --agent-dir '${agentDir}' --session-dir '${sessionDir}' --session test-session`,
 		);
 	});
 

@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Image labels on Windows now abbreviate the home directory as `~` while keeping the original file link.
 - Fixed wheel input moving the primary scroll view when a neighboring panel with `overscroll: "contain"` reaches its edge.
 - Fixed partially scrolled Kitty images disappearing from a scroll view displayed beside another pane.
 - Fixed the TUI rendering without colors under GNU screen when an inherited `COLORTERM` advertised truecolor: screen drops 24-bit color unless its `truecolor` option is on, so Pi now uses 256 colors there unless `PI_TRUE_COLOR=1` or `terminal.trueColor` opts in ([#10618](https://github.com/earendil-works/pi/issues/10618), fix by [@dsanchezt22](https://github.com/dsanchezt22) in [dsanchezt22/pi#2](https://github.com/dsanchezt22/pi/pull/2))

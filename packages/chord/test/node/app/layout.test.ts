@@ -21,9 +21,11 @@ describe("the data directory", () => {
 			join(dataDir, "cache", "workers"),
 			join(dataDir, "cache", "node"),
 		]);
-		for (const dir of ["cache", "cache/workers", "cache/node"])
-			expect((await stat(join(dataDir, dir))).mode & 0o777).toBe(0o700);
-		expect((await stat(dataDir)).mode & 0o777).toBe(0o700);
+		if (process.platform !== "win32") {
+			for (const dir of ["cache", "cache/workers", "cache/node"])
+				expect((await stat(join(dataDir, dir))).mode & 0o777).toBe(0o700);
+			expect((await stat(dataDir)).mode & 0o777).toBe(0o700);
+		}
 		expect([layout.serverStore, layout.ownerToken, layout.cookieSecret]).toEqual([
 			join(dataDir, "server", "store.sqlite"),
 			join(dataDir, "owner-token"),
@@ -36,7 +38,7 @@ describe("the data directory", () => {
 describe("worker directories", () => {
 	it("encodes an address key as one directory name under its kind", () => {
 		const dir = workerDirectory("/data", Doc({ id: "../../etc/x" }));
-		expect(dirname(dir)).toBe("/data/workers/doc");
+		expect(dirname(dir)).toBe(join("/data", "workers", "doc"));
 		expect(basename(dir)).toBe("doc%7C%2E%2E%2F%2E%2E%2Fetc%2Fx");
 		expect(basename(workerDirectory("/data", Doc({ id: "." })))).toBe("doc%7C%2E");
 	});

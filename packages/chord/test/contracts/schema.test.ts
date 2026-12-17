@@ -121,6 +121,7 @@ describe("the types of a contract's members", () => {
 			symlinkSync(
 				resolve(import.meta.dirname, "../.."),
 				join(directory, "node_modules", "@earendil-works", "chord"),
+				"junction",
 			);
 			writeFileSync(join(directory, "contract.ts"), EVERY_MEMBER_KIND);
 			writeFileSync(join(directory, "tsconfig.json"), JSON.stringify(DECLARATIONS));

@@ -15,7 +15,7 @@ describe("blob files", () => {
 		const blobs = new Blobs(join(base, "blobs"));
 		await blobs.write("b1", encoder.encode("hello blob"), join(base, "staging", "b1"));
 		expect(await readdir(join(base, "staging"))).toEqual([]);
-		expect((await stat(blobs.path("b1"))).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") expect((await stat(blobs.path("b1"))).mode & 0o777).toBe(0o600);
 		expect(new TextDecoder().decode(await blobs.read("b1", 10, 6, 100))).toBe("blob");
 		expect((await blobs.read("b1", 10, 20, 5)).length).toBe(0);
 		await blobs.remove(["b1", "missing"]);

@@ -15,6 +15,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import { applyPatch } from "diff";
 import { afterAll, describe, expect, it } from "vitest";
+import { supportsFileSymlinks } from "../../../scripts/test-symlinks.ts";
 import {
 	type ExecutionEnv,
 	ExecutionError,
@@ -443,7 +444,7 @@ describe("durable tools", () => {
 			expect(getOrThrow(await env.readTextFile("file.txt", BACKGROUND_CONTEXT))).toBe("ALPHA\nBETA\n");
 		});
 
-		it("serializes concurrent edits through canonical and symlink paths", async () => {
+		it.skipIf(!supportsFileSymlinks)("serializes concurrent edits through canonical and symlink paths", async () => {
 			const env = new SlowReadExecutionEnv({ cwd: createTempDir() });
 			getOrThrow(await env.writeFile("target.txt", "alpha\nbeta\ngamma\n", BACKGROUND_CONTEXT));
 			await symlink("target.txt", `${env.cwd}/link.txt`);
@@ -471,7 +472,7 @@ describe("durable tools", () => {
 		it("serializes a new file created through a symlinked directory with its canonical path", async () => {
 			const env = new BlockingWriteExecutionEnv({ cwd: createTempDir() });
 			mkdirSync(`${env.cwd}/real`);
-			await symlink(`${env.cwd}/real`, `${env.cwd}/link`);
+			await symlink(`${env.cwd}/real`, `${env.cwd}/link`, "junction");
 			const tool = createWriteTool();
 			const first = run(tool, { path: "link/new.txt", content: "first\n" }, env);
 			await env.firstWriteStarted.promise;
@@ -533,7 +534,7 @@ describe("durable tools", () => {
 			await blocked;
 		});
 
-		it("edits regular files through symlinks", async () => {
+		it.skipIf(!supportsFileSymlinks)("edits regular files through symlinks", async () => {
 			const env = createEnv();
 			getOrThrow(await env.writeFile("target.txt", "before\n", BACKGROUND_CONTEXT));
 			await symlink("target.txt", `${env.cwd}/link.txt`);

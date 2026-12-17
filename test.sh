@@ -36,6 +36,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Git Bash may only have the search tools that the CLI downloaded. Expose just
+# those executables to the isolated home, without adding the user's bin to PATH.
+if [[ "$OSTYPE" == msys* ]]; then
+	for tool in fd rg; do
+		if ! type -P "$tool" >/dev/null && [[ -x "$HOME/.pi/agent/bin/$tool.exe" ]]; then
+			mkdir -p "$test_root/bin"
+			cp "$HOME/.pi/agent/bin/$tool.exe" "$test_root/bin/"
+		fi
+	done
+	if [[ -d "$test_root/bin" ]]; then PATH="$test_root/bin:$PATH"; fi
+fi
+
 # Start from an empty environment and allow only required platform and test settings.
 test_env=(
 	"PATH=$PATH"

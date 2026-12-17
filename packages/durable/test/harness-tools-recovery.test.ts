@@ -34,7 +34,7 @@ import { aborted, deferred } from "./task-support.ts";
 const directories = new Set<string>();
 
 afterEach(async () => {
-	for (const directory of directories) await rm(directory, { recursive: true, force: true });
+	for (const directory of directories) await rm(directory, { recursive: true, force: true, maxRetries: 10 });
 	directories.clear();
 });
 
@@ -405,7 +405,7 @@ describe("tool recovery", () => {
 		const setup = chatSetup();
 		addTool(setup.registry, createBashTool());
 		setup.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "echo started; sleep 30" }, { id: "b" })], {
+			fauxAssistantMessage([fauxToolCall("bash", { command: "echo started; exec sleep 30" }, { id: "b" })], {
 				stopReason: "toolUse",
 			}),
 			DONE,
@@ -425,7 +425,7 @@ describe("tool recovery", () => {
 			"started\n|<harness>\n[error] Tool bash was interrupted and may have partially run\n</harness>",
 		);
 		await opened.harness.close(context);
-	});
+	}, 20_000);
 
 	it("clears the interrupted attempt's progress before a safe rerun", async () => {
 		const path = await sqlitePath();

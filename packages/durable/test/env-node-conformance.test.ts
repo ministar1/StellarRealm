@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterEach, describe, expect, it } from "vitest";
+import { gitBash } from "../../../scripts/test-git-bash.ts";
 import { type FileChange, getOrThrow } from "../src/env/index.ts";
 import { NodeExecutionEnv } from "../src/env/node.ts";
 import { registerEnvConformance } from "../src/testing/index.ts";
 
 const windows = process.platform === "win32";
-const gitBash = join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe");
 const context = BACKGROUND_CONTEXT;
 
 /**
@@ -42,7 +42,7 @@ registerEnvConformance(
 		}
 	},
 	// Git Bash's `ln -s` copies instead of linking unless native symlinks are enabled.
-	windows ? { shell: [gitBash, "-c"], symlinks: false } : {},
+	windows ? { shell: [gitBash(), "-c"], symlinks: false } : {},
 );
 
 registerEnvConformance(
@@ -56,7 +56,7 @@ registerEnvConformance(
 			await removeTempDir(cwd);
 		}
 	},
-	windows ? { shell: [gitBash, "-c"], symlinks: false } : {},
+	windows ? { shell: [gitBash(), "-c"], symlinks: false } : {},
 );
 
 describe("NodeExecutionEnv watch limits", () => {

@@ -2,7 +2,7 @@
  * TUI component for managing package resources (enable/disable)
  */
 
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import {
 	type Component,
 	Container,
@@ -607,11 +607,7 @@ class ResourceList implements Component, Focusable {
 		const disablePattern = `-${pattern}`;
 		const enablePattern = `+${pattern}`;
 
-		// Filter out existing patterns for this resource
-		const updated = current.filter((p) => {
-			const stripped = p.startsWith("!") || p.startsWith("+") || p.startsWith("-") ? p.slice(1) : p;
-			return stripped !== pattern;
-		});
+		const updated = current.filter((entry) => this.getPatternEntryTarget(entry) !== pattern);
 
 		if (enabled) {
 			updated.push(enablePattern);
@@ -671,16 +667,21 @@ class ResourceList implements Component, Focusable {
 	private setProjectTopLevelOverride(item: ResourceItem, state: ProjectOverrideState): boolean {
 		const current = (this.settingsManager.getProjectSettings()[item.resourceType] ?? []) as string[];
 		const pattern = this.isInheritedGlobalItem(item) ? item.path : this.getResourcePatternForScope(item, "project");
+		const normalizedPattern = pattern.replaceAll(sep, "/");
 		const patterns = this.getTopLevelOverridePatterns(item, "project");
 		const updated = current.filter((entry) => {
 			const target = this.getPatternEntryTarget(entry);
 			if ((entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")) && patterns.has(target))
 				return false;
-			return !(state === "inherit" && this.isInheritedGlobalItem(item) && target === pattern);
+			return !(state === "inherit" && this.isInheritedGlobalItem(item) && target === normalizedPattern);
 		});
 		if (state !== "inherit") {
 			// Project entries name inherited files to override them. Built-in paths need no entry.
-			if (this.isInheritedGlobalItem(item) && item.metadata.source !== "builtin" && !updated.includes(pattern))
+			if (
+				this.isInheritedGlobalItem(item) &&
+				item.metadata.source !== "builtin" &&
+				!updated.some((entry) => entry.replaceAll(sep, "/") === normalizedPattern)
+			)
 				updated.push(pattern);
 			updated.push(`${state === "load" ? "+" : "-"}${pattern}`);
 		}
@@ -786,13 +787,9 @@ class ResourceList implements Component, Focusable {
 
 	private getTopLevelOverridePatterns(item: ResourceItem, scope: SettingsScope): Set<string> {
 		const baseDir = this.getTopLevelBaseDir(scope);
-		const patterns = new Set<string>([
-			this.getResourcePatternForScope(item, scope),
-			item.path,
-			relative(baseDir, item.path),
-		]);
-		if (item.metadata.baseDir) patterns.add(relative(item.metadata.baseDir, item.path));
-		return patterns;
+		const patterns = [this.getResourcePatternForScope(item, scope), item.path, relative(baseDir, item.path)];
+		if (item.metadata.baseDir) patterns.push(relative(item.metadata.baseDir, item.path));
+		return new Set(patterns.map((pattern) => pattern.replaceAll(sep, "/")));
 	}
 
 	private getResourcePatternForScope(item: ResourceItem, scope: SettingsScope): string {
@@ -838,7 +835,9 @@ class ResourceList implements Component, Focusable {
 	}
 
 	private getPatternEntryTarget(entry: string): string {
-		return entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-") ? entry.slice(1) : entry;
+		const target = entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-") ? entry.slice(1) : entry;
+		// Older Windows settings can contain native separators. Compare both forms as package globs.
+		return target.replaceAll(sep, "/");
 	}
 
 	private getResourceItemKey(item: ResourceItem): string {
@@ -862,7 +861,7 @@ class ResourceList implements Component, Focusable {
 
 	private getPackageResourcePattern(item: ResourceItem): string {
 		const baseDir = item.metadata.baseDir ?? dirname(item.path);
-		return relative(baseDir, item.path);
+		return relative(baseDir, item.path).replaceAll(sep, "/");
 	}
 }
 

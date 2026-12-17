@@ -45,7 +45,7 @@ describe("a worker process", () => {
 		await until(() => !alive(grandchild), 2_000);
 	});
 
-	it("closes its link at its exit, before the exit is told, as neither a lost nor a closed link", async () => {
+	it("closes its link before reporting the exit, without reporting a lost link", async () => {
 		const events: string[] = [];
 		const child = new WorkerProcess(
 			{
@@ -62,11 +62,16 @@ describe("a worker process", () => {
 		);
 		child.link.onClose(() => events.push("closed"));
 		await until(() => events.length > 0);
-		// Only the leader ends: its grandchild holds the channel, which closes by itself only once the tree was killed,
-		// at the exit.
+		// On POSIX the grandchild holds the channel until the exit handler kills the process group.
 		process.kill(child.pid, "SIGTERM");
-		expect(await child.exited).toEqual({ code: null, signal: "SIGTERM" });
+		expect(await child.exited).toEqual(
+			process.platform === "win32" ? { code: 1, signal: null } : { code: null, signal: "SIGTERM" },
+		);
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		expect(events).toEqual(["started", "closed", "exited"]);
+		const order = ["started", "closed", "exited"];
+		// On Windows the pipe can close from the child's side before Node delivers the exit event.
+		if (process.platform === "win32")
+			expect([order, ["started", "closed", "link closed", "exited"]]).toContainEqual(events);
+		else expect(events).toEqual(order);
 	});
 });

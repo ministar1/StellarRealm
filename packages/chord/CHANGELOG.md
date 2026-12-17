@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- Fixed plugin installation on Windows with npm and GNU tar. Changes inside ignored directories no longer mark watched plugins as dirty when Windows reports a directory timestamp change.
 - Statements that bind a limit no longer make SQLite compile them at every run (5 to 18 µs per run, about 15 for a first page with an `exists`): live query runs, a list window's runs and loads, named-query and table pages, migration chunks, the documents engine's and the outbox's pages, export pages and telemetry's trace heads bind it as `BOUND_LIMIT`, and their plans are unchanged ([ERNDL-1297](https://linear.app/earendil/issue/ERNDL-1297)).
 - A followed source (`self.follow(attach)`, `self.follow(over, attach)`) no longer keeps its first value reachable for its attempt's life: it kept a closure over the whole attachment, and the form over a changing source stored its current attachment whole ([ERNDL-1289 Each re-admission of a hold retains ~3.7 KiB per holder (leak on regrant and rename)](https://linear.app/earendil/issue/ERNDL-1289)).
 - A list's exactly full first page no longer drops its last loaded row when rows arrive in front of it ([ERNDL-1177](https://linear.app/earendil/issue/ERNDL-1177)).

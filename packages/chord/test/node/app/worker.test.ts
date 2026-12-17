@@ -31,7 +31,8 @@ describe("a worker's directory", () => {
 			join(dir, "files"),
 			join(dir, "files", "blobs", blob!),
 		];
-		expect(await Promise.all(paths.map(mode))).toEqual([0o700, 0o700, 0o600, 0o700, 0o600]);
+		if (process.platform !== "win32")
+			expect(await Promise.all(paths.map(mode))).toEqual([0o700, 0o700, 0o600, 0o700, 0o600]);
 		const workers = app.workers.get("project")!;
 		await workers.stop(Project({ id: "p1" }), context);
 		await workers.retry(Project({ id: "p1" }), context);

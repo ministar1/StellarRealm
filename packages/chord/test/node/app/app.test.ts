@@ -9,7 +9,6 @@ import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "../../../src/context/index.ts";
@@ -103,51 +102,54 @@ describe("starting and closing", () => {
 	it("refuses a second server on the same data directory through a symbolic link (review L3)", async () => {
 		const first = await testApp();
 		const link = join(await tempDir(), "link");
-		await symlink(first.dataDir, link);
+		await symlink(first.dataDir, link, "junction");
 		expect(String(await rejection(testApp({ dataDir: link, root: first.root })))).toContain("another server runs on");
 		await first.app.close(context);
 	});
 
-	it("makes the data directory private at every start, also when it existed looser (review M3)", async () => {
-		const dataDir = join(await tempDir(), "data");
-		await mkdir(join(dataDir, "server"), { recursive: true, mode: 0o775 });
-		await chmod(dataDir, 0o755);
-		await chmod(join(dataDir, "server"), 0o775);
-		const { app } = await testApp({ dataDir });
-		const mode = async (path: string) => (await stat(join(dataDir, path))).mode & 0o777;
-		const paths = [
-			".",
-			"server",
-			"workers",
-			"plugins",
-			"logs",
-			"cache",
-			"cache/workers",
-			"cache/node",
-			"server/store.sqlite",
-			"server/cookie-secret",
-			"owner-token",
-		];
-		expect(await Promise.all(paths.map(mode))).toEqual([
-			0o700, 0o700, 0o700, 0o700, 0o700, 0o700, 0o700, 0o700, 0o600, 0o600, 0o600,
-		]);
-		await app.close(context);
-		await chmod(join(dataDir, "server", "store.sqlite"), 0o644);
-		await chmod(join(dataDir, "owner-token"), 0o644);
-		const again = await testApp({ dataDir });
-		expect([await mode("server/store.sqlite"), await mode("owner-token")]).toEqual([0o600, 0o600]);
-		await again.app.close(context);
-	});
+	it.skipIf(process.platform === "win32")(
+		"makes the data directory private at every start, also when it existed looser (review M3)",
+		async () => {
+			const dataDir = join(await tempDir(), "data");
+			await mkdir(join(dataDir, "server"), { recursive: true, mode: 0o775 });
+			await chmod(dataDir, 0o755);
+			await chmod(join(dataDir, "server"), 0o775);
+			const { app } = await testApp({ dataDir });
+			const mode = async (path: string) => (await stat(join(dataDir, path))).mode & 0o777;
+			const paths = [
+				".",
+				"server",
+				"workers",
+				"plugins",
+				"logs",
+				"cache",
+				"cache/workers",
+				"cache/node",
+				"server/store.sqlite",
+				"server/cookie-secret",
+				"owner-token",
+			];
+			expect(await Promise.all(paths.map(mode))).toEqual([
+				0o700, 0o700, 0o700, 0o700, 0o700, 0o700, 0o700, 0o700, 0o600, 0o600, 0o600,
+			]);
+			await app.close(context);
+			await chmod(join(dataDir, "server", "store.sqlite"), 0o644);
+			await chmod(join(dataDir, "owner-token"), 0o644);
+			const again = await testApp({ dataDir });
+			expect([await mode("server/store.sqlite"), await mode("owner-token")]).toEqual([0o600, 0o600]);
+			await again.app.close(context);
+		},
+	);
 
 	it("refuses a data directory the kit must not tighten: home, root, another user's, also through a link (recheck N4)", async () => {
 		const homeMode = (await stat(homedir())).mode & 0o777;
 		expect(String(await rejection(testApp({ dataDir: homedir() })))).toContain("is the home directory");
 		expect(String(await rejection(testApp({ dataDir: "/" })))).toContain("is a file system's root");
 		const link = join(await tempDir(), "home-link");
-		await symlink(homedir(), link);
+		await symlink(homedir(), link, "junction");
 		expect(String(await rejection(testApp({ dataDir: link })))).toContain("is the home directory");
 		expect((await stat(homedir())).mode & 0o777).toBe(homeMode);
-		if (process.getuid?.() !== 0) {
+		if (process.getuid && process.getuid() !== 0) {
 			// `/tmp`'s owner is root.
 			expect(String(await rejection(testApp({ dataDir: "/tmp" })))).toContain("belongs to another user");
 		}
@@ -898,7 +900,7 @@ describe("export and import per address", () => {
 		notes.release();
 		const archive = join(base, "p1.tar");
 		await app.exportData(Project({ id: "p1" }), archive, context);
-		expect((await stat(archive)).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") expect((await stat(archive)).mode & 0o777).toBe(0o600);
 		await expect(app.importData(archive, Project({ id: "p1" }), context)).rejects.toThrow(
 			"has data (its worker runs)",
 		);
@@ -1032,8 +1034,8 @@ describe("export and import per address", () => {
  */
 async function runStart(dir: string, head: readonly string[], body: readonly string[]): Promise<string[]> {
 	await mkdir(join(dir, "plugins"));
-	const app = fileURLToPath(new URL("../../../src/node/app/index.ts", import.meta.url));
-	const ctx = fileURLToPath(new URL("../../../src/context/index.ts", import.meta.url));
+	const app = new URL("../../../src/node/app/index.ts", import.meta.url).href;
+	const ctx = new URL("../../../src/context/index.ts", import.meta.url).href;
 	await writeFile(
 		join(dir, "start.ts"),
 		[

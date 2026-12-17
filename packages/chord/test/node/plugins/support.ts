@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach } from "vitest";
 import * as chord from "../../../src/index.ts";
 import type { HostPackages, KindDefinition } from "../../../src/node/plugins/index.ts";
@@ -105,5 +105,5 @@ export async function gitRepository(
 	const bare = previous?.bare ?? join(await tempRoot(), `${name}.git`);
 	if (previous === undefined) git(work, "clone", "--quiet", "--bare", work, bare);
 	else git(work, "push", "--quiet", "--tags", bare, "HEAD:refs/heads/master");
-	return { url: `file://${bare}`, commit: git(work, "rev-parse", "HEAD"), work, bare };
+	return { url: pathToFileURL(bare).href, commit: git(work, "rev-parse", "HEAD"), work, bare };
 }

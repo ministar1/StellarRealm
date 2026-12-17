@@ -3,7 +3,6 @@
 // a required root's failed plugin rejecting `load`, and that importing it loads no esbuild.
 
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../../src/context/index.ts";
 import { local, str } from "../../../src/contracts/index.ts";
@@ -148,7 +147,7 @@ describe("required roots at load (slice 12 §1)", () => {
 
 describe("the runtime's imports", () => {
 	it("loads no esbuild: a worker that only evaluates never imports it", () => {
-		const runtime = fileURLToPath(new URL("../../../src/node/plugins/runtime.ts", import.meta.url));
+		const runtime = new URL("../../../src/node/plugins/runtime.ts", import.meta.url).href;
 		// A hook refusing esbuild, then the runtime imported.
 		const script = [
 			'import { registerHooks } from "node:module";',

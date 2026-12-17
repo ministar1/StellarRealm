@@ -62,8 +62,8 @@ function alive(pid: number): boolean {
 	}
 }
 
-async function waitUntilGone(pid: number): Promise<boolean> {
-	const deadline = Date.now() + 5000;
+async function waitUntilGone(pid: number, timeout = 5000): Promise<boolean> {
+	const deadline = Date.now() + timeout;
 	while (alive(pid) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 50));
 	return !alive(pid);
 }
@@ -276,9 +276,13 @@ describe("ending", () => {
 		expect(alive(child)).toBe(true);
 		program.close();
 		await expect(program.exited).rejects.toMatchObject({ code: "aborted" });
-		expect(await waitUntilGone(program.pid)).toBe(true);
-		expect(await waitUntilGone(child)).toBe(true);
-	});
+		// Windows starts taskkill asynchronously. The request can settle before either process exits.
+		const timeout = process.platform === "win32" ? 10_000 : 5000;
+		expect(await Promise.all([waitUntilGone(program.pid, timeout), waitUntilGone(child, timeout)])).toEqual([
+			true,
+			true,
+		]);
+	}, 15_000);
 
 	it("kills what the program started when it exits", async () => {
 		const { connection, cwd } = connect();

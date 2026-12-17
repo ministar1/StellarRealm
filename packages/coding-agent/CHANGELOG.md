@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- Fixed package resource overrides on Windows. The configuration selector recognizes existing entries with either path separator and writes new package patterns with forward slashes.
 - After you delete the active project, the web chat shows “当前无工作目录” and clears the old project name from the browser tab.
 - Long fallback titles and previously saved titles display a plain ellipsis in web session lists.
 

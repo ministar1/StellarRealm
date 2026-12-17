@@ -72,7 +72,8 @@ describe("the worker's side", () => {
 		await until(() => term.control.some(({ kind }) => kind === "ready"));
 		process.kill(term.child.pid, "SIGTERM");
 		await until(() => term.exited() !== undefined);
-		expect(term.exited()).toEqual({ code: 0, signal: null });
+		// Windows terminates the process directly, without running the SIGTERM handler.
+		expect(term.exited()).toEqual({ code: process.platform === "win32" ? 1 : 0, signal: null });
 		const gone = started({});
 		await until(() => gone.control.some(({ kind }) => kind === "ready"));
 		gone.child.link.close();

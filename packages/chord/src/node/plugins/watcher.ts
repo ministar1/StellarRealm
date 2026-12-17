@@ -481,8 +481,13 @@ export class PluginWatcher extends Source {
 		if (this.#watchers.has(dir) || this.#reported) return;
 		let watcher: FSWatcher;
 		try {
-			watcher = watch(dir, (_event, file) => {
-				if (file !== null) this.#changedIn(join(dir, file));
+			watcher = watch(dir, (event, file) => {
+				if (file === null) return;
+				const path = join(dir, file);
+				// Windows also reports a directory's timestamp change when an entry inside it changes.
+				if (process.platform === "win32" && event === "change" && this.#watchers.has(path) && !this.#replaced(path))
+					return;
+				this.#changedIn(path);
 			});
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.#failed(error);

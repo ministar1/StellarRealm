@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { access, chmod, type FileHandle, open, realpath, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -6,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { supportsFileSymlinks } from "../../../scripts/test-symlinks.ts";
 import { FileError, getOrThrow, type ShellExecOptions } from "../src/env/index.ts";
 import { NodeExecutionEnv } from "../src/env/node.ts";
 
@@ -105,7 +105,7 @@ function createInheritedStdioCommand(pidFile: string): string {
 		'node -e "' +
 		"const fs=require('fs');" +
 		"const {spawn}=require('child_process');" +
-		"const child=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'inherit',detached:true});" +
+		"const child=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{cwd:require('os').tmpdir(),stdio:'inherit',detached:true});" +
 		"fs.writeFileSync(process.argv[1], String(child.pid));" +
 		"child.unref();" +
 		"console.log('child-exiting');" +
@@ -119,7 +119,7 @@ function cleanupDetachedChild(pidFile: string): void {
 	const pid = Number.parseInt(readFileSync(pidFile, "utf8").trim(), 10);
 	if (!Number.isFinite(pid) || pid <= 0) return;
 	try {
-		execFileSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
+		process.kill(pid, "SIGKILL");
 	} catch {}
 }
 
@@ -197,8 +197,8 @@ describe("NodeExecutionEnv filesystem", () => {
 		const env = new NodeExecutionEnv({ cwd: root });
 		getOrThrow(await env.createDir("dir", { recursive: true }, BACKGROUND_CONTEXT));
 		getOrThrow(await env.writeFile("dir/file.txt", "hello", BACKGROUND_CONTEXT));
-		await symlink(join(root, "dir/file.txt"), join(root, "file-link"));
-		await symlink(join(root, "dir"), join(root, "dir-link"));
+		if (supportsFileSymlinks) await symlink(join(root, "dir/file.txt"), join(root, "file-link"));
+		await symlink(join(root, "dir"), join(root, "dir-link"), "junction");
 
 		expect(getOrThrow(await env.fileInfo("dir", BACKGROUND_CONTEXT))).toMatchObject({
 			name: "dir",
@@ -211,22 +211,23 @@ describe("NodeExecutionEnv filesystem", () => {
 			kind: "file",
 			size: 5,
 		});
-		expect(getOrThrow(await env.fileInfo("file-link", BACKGROUND_CONTEXT))).toMatchObject({
-			name: "file-link",
-			path: join(root, "file-link"),
-			kind: "symlink",
-		});
+		if (supportsFileSymlinks)
+			expect(getOrThrow(await env.fileInfo("file-link", BACKGROUND_CONTEXT))).toMatchObject({
+				name: "file-link",
+				path: join(root, "file-link"),
+				kind: "symlink",
+			});
 		expect(getOrThrow(await env.fileInfo("dir-link", BACKGROUND_CONTEXT))).toMatchObject({
 			name: "dir-link",
 			path: join(root, "dir-link"),
 			kind: "symlink",
 		});
-		expect(getOrThrow(await env.canonicalPath("file-link", BACKGROUND_CONTEXT))).toBe(
+		expect(getOrThrow(await env.canonicalPath("dir-link/file.txt", BACKGROUND_CONTEXT))).toBe(
 			await realpath(join(root, "dir/file.txt")),
 		);
 	});
 
-	it("lists symlinks as symlinks", async () => {
+	it.skipIf(!supportsFileSymlinks)("lists symlinks as symlinks", async () => {
 		const root = createTempDir();
 		const env = new NodeExecutionEnv({ cwd: root });
 		getOrThrow(await env.writeFile("target.txt", "hello", BACKGROUND_CONTEXT));
@@ -738,14 +739,17 @@ describe("NodeExecutionEnv shell", () => {
 	it("cleanup terminates active shell processes", async () => {
 		const root = createTempDir();
 		const env = new NodeExecutionEnv({ cwd: root });
-		const execution = env.exec("touch started; sleep 60", undefined, BACKGROUND_CONTEXT);
+		const execution = env.exec("touch started; exec sleep 60", undefined, BACKGROUND_CONTEXT);
 		try {
 			await waitFor(async () => getOrThrow(await env.exists("started", BACKGROUND_CONTEXT)), 10_000);
 		} finally {
 			await env.cleanup(BACKGROUND_CONTEXT);
 		}
-		await expect(withTimeout(execution, 3000)).resolves.toMatchObject({ ok: true });
-	}, 20_000);
+		// On Windows cleanup launches taskkill asynchronously. Include its startup in the deadline.
+		await expect(withTimeout(execution, process.platform === "win32" ? 10_000 : 3000)).resolves.toMatchObject({
+			ok: true,
+		});
+	}, 25_000);
 
 	it("streams combined stdout and stderr", async () => {
 		const root = createTempDir();

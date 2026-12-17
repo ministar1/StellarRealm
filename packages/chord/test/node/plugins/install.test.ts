@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context, withCancel } from "../../../src/context/index.ts";
 import { buildFacet, discoverPlugins, installDependencies, installPlugin } from "../../../src/node/plugins/index.ts";
+import { npmCommandOf } from "../../../src/node/plugins/install.ts";
 import { rejection } from "../../support.ts";
 import { gitRepository, KINDS, tempRoot, writeFiles, writePlugin } from "./support.ts";
 
@@ -37,7 +38,7 @@ describe("installDependencies", () => {
 			{ "worker.ts": "" },
 			{ dependencies: { a: "1.0.0" } },
 		);
-		await symlink(dir, join(root, "deps"));
+		await symlink(dir, join(root, "deps"), "junction");
 		const { plugins } = await discoverPlugins([root], { kinds: KINDS }, context);
 		await installDependencies(plugins[0]!, context, { npmCommand: await fakeNpm(tools, 0) });
 		expect(JSON.parse(await readFile(join(tools, "record.json"), "utf8"))).toEqual({
@@ -84,7 +85,8 @@ function notesPackage(label: string): Record<string, string> {
 
 // npm 12 refuses git dependencies by default (`allow-git` is `none`: EALLOWGIT). Whether the installer opts in is not
 // decided yet; until then these run on npm 11 and earlier only.
-const NPM_REFUSES_GIT = Number(execFileSync("npm", ["--version"], { encoding: "utf8" }).split(".")[0]) >= 12;
+const [npm, ...npmArgs] = npmCommandOf({});
+const NPM_REFUSES_GIT = Number(execFileSync(npm, [...npmArgs, "--version"], { encoding: "utf8" }).split(".")[0]) >= 12;
 
 describe("installDependencies: git dependencies (slice 12 §2)", () => {
 	it.skipIf(NPM_REFUSES_GIT)(
@@ -194,7 +196,7 @@ describe("installPlugin (slice 12 §5)", () => {
 			"package.json": JSON.stringify({ name: "@bob/clock", version: "1.2.0" }),
 			"worker.ts": "export default { setup: () => {} };",
 		});
-		const packed = execFileSync("npm", ["pack", "--silent", "--pack-destination", source], {
+		const packed = execFileSync(npm, [...npmArgs, "pack", "--silent", "--pack-destination", source], {
 			cwd: source,
 			encoding: "utf8",
 		}).trim();
@@ -216,7 +218,7 @@ describe("installPlugin (slice 12 §5)", () => {
 			"package.json": JSON.stringify({ name: "@bob/clock", version: "1.2.0" }),
 			"worker.ts": "export default { setup: () => {} };",
 		});
-		const packed = execFileSync("npm", ["pack", "--silent", "--pack-destination", source], {
+		const packed = execFileSync(npm, [...npmArgs, "pack", "--silent", "--pack-destination", source], {
 			cwd: source,
 			encoding: "utf8",
 		}).trim();

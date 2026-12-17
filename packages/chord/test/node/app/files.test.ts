@@ -480,7 +480,7 @@ describe("chunked uploads", () => {
 	it("caps the uploads under way per object: past it begin is refused busy; an ending one frees its slot (recheck N1)", async () => {
 		const files = await filesOf({ limits: { uploads: 3 } });
 		const fds = async () => (await readdir("/dev/fd")).length;
-		const before = await fds();
+		const before = process.platform === "win32" ? undefined : await fds();
 		const begun: string[] = [];
 		const write = (index: number) => ({ space: "shared", path: `u${index}`, mime: "x", source: "test" });
 		for (let index = 0; index < 3; index++) {
@@ -488,7 +488,7 @@ describe("chunked uploads", () => {
 			if (result.kind === "upload") begun.push(result.upload);
 		}
 		expect(await rejection(files.begin(write(3), context))).toMatchObject({ code: "unavailable", reason: "busy" });
-		expect((await fds()) - before).toBeLessThanOrEqual(3);
+		if (before !== undefined) expect((await fds()) - before).toBeLessThanOrEqual(3);
 		await files.finish(begun[0]!, context);
 		expect((await files.begin(write(4), context)).kind).toBe("upload");
 		await files.close();

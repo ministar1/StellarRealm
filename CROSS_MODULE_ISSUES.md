@@ -1,5 +1,9 @@
 # 跨模块问题记录
 
+## Windows 下安装插件和预览发布包时 tar 报错
+
+从 Git Bash 运行 Chord 和发布预览测试时，GNU tar 把归档路径 `C:\…` 的盘符当成远程主机名。现在两处都从归档所在目录调用 tar，传入相对文件名。验证时，在 Git Bash 中确认 `tar --version` 显示 GNU tar，再运行 `npm run test:scripts` 和 `./test.sh --workspace packages/chord`。
+
 ## 网页与终端的模型列表和对话上下文不一致
 
 旧 p2 单独读取凭证并通过 Durable 组装请求。现在 p2 页面从当前 sr 会话读取消息、设置和状态，浏览器操作交给同一套交互命令。验证时，在一端通过 `/model` 或 `/resume` 切换模型或会话，另一端应同步显示，下一条输入应写入同一份 sr 历史。

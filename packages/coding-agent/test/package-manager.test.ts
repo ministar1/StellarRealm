@@ -244,14 +244,14 @@ Content`,
 
 				mkdirSync(join(agentDir), { recursive: true });
 				mkdirSync(join(tempDir, ".pi"), { recursive: true });
-				symlinkSync(sharedExtensionsDir, join(agentDir, "extensions"), "dir");
-				symlinkSync(sharedSkillsDir, join(agentDir, "skills"), "dir");
-				symlinkSync(sharedPromptsDir, join(agentDir, "prompts"), "dir");
-				symlinkSync(sharedThemesDir, join(agentDir, "themes"), "dir");
-				symlinkSync(sharedExtensionsDir, join(tempDir, ".pi", "extensions"), "dir");
-				symlinkSync(sharedSkillsDir, join(tempDir, ".pi", "skills"), "dir");
-				symlinkSync(sharedPromptsDir, join(tempDir, ".pi", "prompts"), "dir");
-				symlinkSync(sharedThemesDir, join(tempDir, ".pi", "themes"), "dir");
+				symlinkSync(sharedExtensionsDir, join(agentDir, "extensions"), "junction");
+				symlinkSync(sharedSkillsDir, join(agentDir, "skills"), "junction");
+				symlinkSync(sharedPromptsDir, join(agentDir, "prompts"), "junction");
+				symlinkSync(sharedThemesDir, join(agentDir, "themes"), "junction");
+				symlinkSync(sharedExtensionsDir, join(tempDir, ".pi", "extensions"), "junction");
+				symlinkSync(sharedSkillsDir, join(tempDir, ".pi", "skills"), "junction");
+				symlinkSync(sharedPromptsDir, join(tempDir, ".pi", "prompts"), "junction");
+				symlinkSync(sharedThemesDir, join(tempDir, ".pi", "themes"), "junction");
 
 				const result = await packageManager.resolve();
 
@@ -876,7 +876,7 @@ Content`,
 			const realAgentDir = join(tempDir, "dotfiles", "agent");
 			mkdirSync(realAgentDir, { recursive: true });
 			const linkedAgentDir = join(tempDir, "linked-agent");
-			symlinkSync(realAgentDir, linkedAgentDir, "dir");
+			symlinkSync(realAgentDir, linkedAgentDir, "junction");
 			packageManager = new DefaultPackageManager({
 				cwd: tempDir,
 				agentDir: linkedAgentDir,
@@ -1771,33 +1771,21 @@ Content`,
 	describe("pattern filtering in top-level arrays", () => {
 		// #10765
 		it("should expand ~ in exclusion and exact patterns", async () => {
-			const previousHome = process.env.HOME;
-			process.env.HOME = tempDir;
+			vi.stubEnv("HOME", tempDir);
+			vi.stubEnv("USERPROFILE", tempDir);
 
-			try {
-				const skillsDir = join(tempDir, "extra", "skills");
-				for (const name of ["keep", "glob-excluded", "exact-excluded"]) {
-					mkdirSync(join(skillsDir, name), { recursive: true });
-					writeFileSync(join(skillsDir, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${name}\n---\n`);
-				}
-
-				settingsManager.setSkillPaths([
-					"~/extra/skills",
-					"!~/extra/skills/glob-*",
-					"-~/extra/skills/exact-excluded",
-				]);
-
-				const result = await packageManager.resolve();
-				expect(result.skills.some((r) => isEnabled(r, "keep/SKILL.md"))).toBe(true);
-				expect(result.skills.some((r) => isDisabled(r, "glob-excluded/SKILL.md"))).toBe(true);
-				expect(result.skills.some((r) => isDisabled(r, "exact-excluded/SKILL.md"))).toBe(true);
-			} finally {
-				if (previousHome === undefined) {
-					delete process.env.HOME;
-				} else {
-					process.env.HOME = previousHome;
-				}
+			const skillsDir = join(tempDir, "extra", "skills");
+			for (const name of ["keep", "glob-excluded", "exact-excluded"]) {
+				mkdirSync(join(skillsDir, name), { recursive: true });
+				writeFileSync(join(skillsDir, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${name}\n---\n`);
 			}
+
+			settingsManager.setSkillPaths(["~/extra/skills", "!~/extra/skills/glob-*", "-~/extra/skills/exact-excluded"]);
+
+			const result = await packageManager.resolve();
+			expect(result.skills.some((r) => isEnabled(r, "keep/SKILL.md"))).toBe(true);
+			expect(result.skills.some((r) => isDisabled(r, "glob-excluded/SKILL.md"))).toBe(true);
+			expect(result.skills.some((r) => isDisabled(r, "exact-excluded/SKILL.md"))).toBe(true);
 		});
 
 		it("should exclude extensions with ! pattern", async () => {

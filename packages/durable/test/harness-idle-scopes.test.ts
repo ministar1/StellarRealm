@@ -558,7 +558,7 @@ describe("incremental idle state", () => {
 		expect(fullChecks).toBe(0);
 		for (const gate of gates.values()) gate.resolve();
 		await harness.close(context);
-	});
+	}, 30_000);
 });
 
 describe("wake()", () => {

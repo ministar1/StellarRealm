@@ -3,10 +3,10 @@
 // every path (a full read, `HEAD`, a 416, a wrap replacing the response, a disconnect).
 
 import { readdirSync, readlinkSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { fileResponse, HttpFailure } from "../../../src/node/http/index.ts";
 import { contributing, send, served } from "./support.ts";
@@ -55,17 +55,17 @@ describe("fileResponse", () => {
 	// Fable's security audit M1: a symbolic link inside a served directory reached any file.
 	it("with a root, refuses a file whose real path lies outside it (403); serves one inside", async () => {
 		const secret = await file("secret.txt", 3);
-		const root = join(secret, "..", "pub");
-		await mkdir(root);
+		const root = await mkdtemp(join(tmpdir(), "chord-public-"));
+		dirs.push(root);
 		await writeFile(join(root, "a.txt"), "a");
-		await symlink(secret, join(root, "link.txt"));
+		await symlink(dirname(secret), join(root, "link"), "junction");
 		await expect(fileResponse(join(root, "a.txt"), { root })).resolves.toMatchObject({ size: 1 });
-		for (const name of ["link.txt", "../secret.txt"]) {
+		for (const name of ["link/secret.txt", relative(root, secret)]) {
 			const refused = await fileResponse(join(root, name), { root }).catch((error: unknown) => error);
 			expect(refused).toBeInstanceOf(HttpFailure);
 			expect((refused as HttpFailure).status).toBe(403);
 		}
-		await expect(fileResponse(join(root, "link.txt"))).resolves.toMatchObject({ size: 3 });
+		await expect(fileResponse(join(root, "link/secret.txt"))).resolves.toMatchObject({ size: 3 });
 	});
 
 	it("types by extension: text, images, audio, video; never HTML or SVG unless named", async () => {

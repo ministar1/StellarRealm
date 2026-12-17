@@ -146,7 +146,7 @@ describe("what stays external", () => {
 			"workspace/linked/package.json": '{ "name": "linked", "type": "module", "exports": "./index.js" }',
 			"workspace/linked/index.js": 'export const where = "linked v1";\n',
 		});
-		await symlink(join(dir, "workspace", "linked"), join(dir, "node_modules", "linked"), "dir");
+		await symlink(join(dir, "workspace", "linked"), join(dir, "node_modules", "linked"), "junction");
 		const base = await built(join(dir, "entry.ts"));
 		const bundle = await readFile(base.file(), "utf8");
 		expect(bundle).toContain(`from"${pathToFileURL(join(dir, "node_modules", "installed", "index.js")).href}"`);
@@ -176,7 +176,7 @@ describe("what stays external", () => {
 			"workspace/conditional/index.js": 'export const from = "default";\n',
 		});
 		await mkdir(join(dir, "node_modules"));
-		await symlink(join(dir, "workspace", "conditional"), join(dir, "node_modules", "conditional"), "dir");
+		await symlink(join(dir, "workspace", "conditional"), join(dir, "node_modules", "conditional"), "junction");
 		const entry = join(dir, "entry.ts");
 		expect(run(await built(entry))).toBe("default");
 		expect(run(await built(entry, ["--no-warnings", "--conditions=source"]))).toBe("source");
@@ -254,7 +254,7 @@ describe("a Node entry's inputs (nodeBaseInputs)", () => {
 			"node_modules/installed/package.json": '{ "name": "installed", "type": "module", "exports": "./index.js" }',
 			"node_modules/installed/index.js": 'export const where = "installed";\n',
 		});
-		await symlink(join(dir, "workspace", "conditional"), join(dir, "node_modules", "conditional"), "dir");
+		await symlink(join(dir, "workspace", "conditional"), join(dir, "node_modules", "conditional"), "junction");
 		const before = readdirSync(dir).sort();
 		const inputs = await nodeBaseInputs(join(dir, "entry.ts"), ["source"]);
 		expect([...inputs.keys()].sort()).toEqual(
@@ -293,7 +293,8 @@ describe("the bundle's file", () => {
 		const dir = await project({ "entry.ts": 'console.log("ran");\n' });
 		const base = await buildWorkerBase(join(dir, "entry.ts"), []);
 		const first = base.file();
-		expect([statSync(dirname(first)).mode & 0o777, statSync(first).mode & 0o777]).toEqual([0o700, 0o600]);
+		if (process.platform !== "win32")
+			expect([statSync(dirname(first)).mode & 0o777, statSync(first).mode & 0o777]).toEqual([0o700, 0o600]);
 		await rm(dirname(first), { recursive: true, force: true });
 		const second = base.file();
 		expect(second).not.toBe(first);
@@ -311,7 +312,7 @@ describe("the bundle's file", () => {
 		const first = base.file();
 		const chunks = readdirSync(dirname(first)).filter((name) => name !== "worker.mjs" && !name.endsWith(".map"));
 		expect(chunks).toHaveLength(1);
-		expect(statSync(join(dirname(first), chunks[0]!)).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") expect(statSync(join(dirname(first), chunks[0]!)).mode & 0o777).toBe(0o600);
 		await rm(join(dirname(first), chunks[0]!));
 		const second = base.file();
 		expect(dirname(second)).not.toBe(dirname(first));
@@ -337,7 +338,7 @@ describe("the bundle's file", () => {
 		const base = await buildWorkerBase(join(dir, "entry.ts"), [], named);
 		expect(base.file()).toBe(join(named, "worker.mjs"));
 		expect(readdirSync(named).sort()).toEqual(["worker.mjs", "worker.mjs.map"]);
-		expect(statSync(named).mode & 0o777).toBe(0o700);
+		if (process.platform !== "win32") expect(statSync(named).mode & 0o777).toBe(0o700);
 		await rm(join(named, "worker.mjs"));
 		expect(base.file()).toBe(join(named, "worker.mjs"));
 		expect(run(base)).toBe("ran");

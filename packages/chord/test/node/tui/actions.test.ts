@@ -10,6 +10,7 @@ import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { supportsFileSymlinks } from "../../../../../scripts/test-symlinks.ts";
 import {
 	act,
 	attach,
@@ -149,14 +150,16 @@ describe("attaching a file", () => {
 		expect(await attach(join(dir, "photo.png/../beach.png"), dotted)).toBeNull();
 		expect(dotted.asked).toEqual([["File: beach.png", `In:   ${dir}`, "Attach this file? [y/N]"]]);
 		// A link: after the yes the file it leads to is asked about again.
-		await symlink(join(dir, "photo.png"), join(dir, "beach.png"));
-		const linked = terminal(true, false);
-		expect(await attach(join(dir, "beach.png"), linked)).toBeNull();
-		expect(linked.asked).toEqual([
-			["File: beach.png", `In:   ${dir}`, "Attach this file? [y/N]"],
-			["File: photo.png", `In:   ${dir}`, "It links here. Attach this file? [y/N]"],
-		]);
-		expect(await attach(join(dir, "beach.png"), terminal(true, true))).toMatchObject({ name: "photo.png" });
+		if (supportsFileSymlinks) {
+			await symlink(join(dir, "photo.png"), join(dir, "beach.png"));
+			const linked = terminal(true, false);
+			expect(await attach(join(dir, "beach.png"), linked)).toBeNull();
+			expect(linked.asked).toEqual([
+				["File: beach.png", `In:   ${dir}`, "Attach this file? [y/N]"],
+				["File: photo.png", `In:   ${dir}`, "It links here. Attach this file? [y/N]"],
+			]);
+			expect(await attach(join(dir, "beach.png"), terminal(true, true))).toMatchObject({ name: "photo.png" });
+		}
 		await writeFile(join(dir, "big"), new Uint8Array(MAX_ATTACHMENT + 1));
 		for (const path of [dir, join(dir, "missing"), join(dir, "big")]) {
 			await expect(attach(path, terminal(true))).rejects.toThrow("attach: that file cannot be attached");
@@ -183,7 +186,7 @@ describe("attaching a file", () => {
 		await mkdir(join(dir, "b"));
 		await writeFile(join(dir, "a", "notes.txt"), "shown");
 		await writeFile(join(dir, "b", "notes.txt"), "secret");
-		await symlink(join(dir, "a", "notes.txt"), join(dir, "link.txt"));
+		await symlink(join(dir, "a"), join(dir, "link"), "junction");
 		const asked: string[][] = [];
 		// The second prompt (the link's real path) is answered after the directory `a` became a link to `b`.
 		const swapping: PromptTerminal = {
@@ -192,13 +195,15 @@ describe("attaching a file", () => {
 				asked.push([...lines]);
 				if (asked.length === 2) {
 					await rename(join(dir, "a"), join(dir, "a-old"));
-					await symlink(join(dir, "b"), join(dir, "a"));
+					await symlink(join(dir, "b"), join(dir, "a"), "junction");
 				}
 				return true;
 			},
 			write: () => {},
 		};
-		await expect(attach(join(dir, "link.txt"), swapping)).rejects.toThrow("attach: that file cannot be attached");
+		await expect(attach(join(dir, "link", "notes.txt"), swapping)).rejects.toThrow(
+			"attach: that file cannot be attached",
+		);
 		expect(asked[1]![1]).toBe(`In:   ${join(dir, "a")}`);
 		await rm(dir, { recursive: true });
 	});

@@ -4,7 +4,6 @@
 
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "../../../src/context/index.ts";
@@ -41,7 +40,7 @@ describe("processLock", () => {
 	});
 });
 
-describe("socket file locks (macOS, the BSDs)", () => {
+describe.skipIf(process.platform === "win32")("socket file locks (macOS, the BSDs)", () => {
 	it("fail closed on a stale lock file, naming it: two takers never both take it over (Sol)", async () => {
 		await inTemporaryDirectory(async (dir) => {
 			// What a holder killed without its exit hooks leaves (a socket nobody listens on), and a regular file (ENOTSOCK
@@ -69,7 +68,7 @@ describe("socket file locks (macOS, the BSDs)", () => {
 	});
 });
 
-describe("clearStaleLockAt", () => {
+describe.skipIf(process.platform === "win32")("clearStaleLockAt", () => {
 	it("removes a socket file nobody accepts on: the lock can be taken again", async () => {
 		await inTemporaryDirectory(async (dir) => {
 			const address = join(dir, "lock.sock");
@@ -107,8 +106,7 @@ describe("clearStaleLockAt", () => {
 async function inTemporaryDirectory(fn: (dir: string) => Promise<void>): Promise<void> {
 	// Under /tmp, as `socketPath` falls back to: a socket file's path must fit in sun_path (103 bytes on macOS), and a
 	// deep TMPDIR, such as test.sh's isolated one inside macOS's /var/folders/..., does not leave room for it.
-	const base = process.platform === "win32" ? tmpdir() : "/tmp";
-	const dir = await mkdtemp(join(base, "chord-lock-file-"));
+	const dir = await mkdtemp("/tmp/chord-lock-file-");
 	try {
 		await fn(dir);
 	} finally {

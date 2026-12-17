@@ -18,7 +18,7 @@ async function project(files: Readonly<Record<string, string>>, linked: readonly
 		await writeFile(join(dir, name), text);
 	}
 	await mkdir(join(dir, "node_modules"), { recursive: true });
-	for (const name of linked) await symlink(join(dir, "workspace", name), join(dir, "node_modules", name), "dir");
+	for (const name of linked) await symlink(join(dir, "workspace", name), join(dir, "node_modules", name), "junction");
 	return dir;
 }
 

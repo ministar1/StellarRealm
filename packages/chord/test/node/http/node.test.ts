@@ -157,7 +157,9 @@ describe("Web requests", () => {
 describe("the request's scope", () => {
 	// Sol's build review: the scope sealed, and `close` stopped waiting, before a large response was flushed.
 	it("lasts until the response is flushed; close waits for it", async () => {
-		const size = 32 * 1024 * 1024;
+		// A paused client is not a reliable barrier: Windows can buffer the entire response.
+		const release = Promise.withResolvers<void>();
+		const size = 1024 * 1024;
 		let signal: AbortSignal | undefined;
 		const server = await served(
 			{
@@ -167,7 +169,15 @@ describe("the request's scope", () => {
 							public: true,
 							handler: async (_request, ctx) => {
 								signal = ctx.abortSignal;
-								return { kind: "html", body: "x".repeat(size) };
+								return {
+									kind: "bytes",
+									mime: "application/octet-stream",
+									size,
+									read: async (offset, length) => {
+										if (offset > 0) await release.promise;
+										return new Uint8Array(length);
+									},
+								};
 							},
 						},
 					},
@@ -176,24 +186,14 @@ describe("the request's scope", () => {
 			{ config: { listen: { host: "127.0.0.1", port: 0 }, closeTimeout: 2000 } },
 		);
 		const request = httpRequest({ host: "127.0.0.1", port: server.port, path: "/large", agent: false });
-		const response = await new Promise<IncomingMessage>((resolve) => {
-			request.on("response", (arrived: IncomingMessage) => {
-				arrived.pause();
-				resolve(arrived);
-			});
-			request.end();
-		});
-		let length = 0;
-		response.on("data", (chunk: Buffer) => {
-			length += chunk.length;
-		});
-		response.pause();
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		const sealedBeforeFlush = signal?.aborted;
+		request.end();
+		const [response] = (await once(request, "response")) as [IncomingMessage];
 		const closing = server.http.close(context);
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		response.resume();
-		await once(response, "end");
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		const sealedBeforeFlush = signal?.aborted;
+		release.resolve();
+		let length = 0;
+		for await (const chunk of response) length += chunk.length;
 		await closing;
 		expect({ sealedBeforeFlush, length }).toEqual({ sealedBeforeFlush: false, length: size });
 		await server.close();

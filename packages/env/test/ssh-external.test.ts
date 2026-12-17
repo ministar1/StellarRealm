@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { getOrThrow } from "@earendil-works/pi-durable/env";
 import { registerEnvConformance } from "@earendil-works/pi-durable/testing";
 import { afterAll, describe, expect, it } from "vitest";
+import { gitBash } from "../../../scripts/test-git-bash.ts";
 import { type Connection, nodePlatform } from "../src/connection.ts";
 import { RemoteExecutionEnv } from "../src/remote-env.ts";
 import {
@@ -59,7 +60,6 @@ afterAll(async () => {
 });
 
 const windows = process.platform === "win32";
-const gitBash = join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe");
 
 describe.skipIf(host === undefined)("SSH to this machine's server", () => {
 	it("reaches the remote system through its default shell", async () => {
@@ -87,6 +87,6 @@ if (host !== undefined) {
 				await home.remove(cwd, { recursive: true, force: true }, BACKGROUND_CONTEXT);
 			}
 		},
-		windows ? { shell: [gitBash, "-c"], symlinks: false, listFiles: true } : { listFiles: true },
+		windows ? { shell: [gitBash(), "-c"], symlinks: false, listFiles: true } : { listFiles: true },
 	);
 }

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { supportsFileSymlinks } from "../../../../../scripts/test-symlinks.ts";
 import { BACKGROUND_CONTEXT as context } from "../../../src/context/index.ts";
 import {
 	type BuildOptions,
@@ -622,7 +623,7 @@ describe("building a facet: what lies outside the plugin (slice 12 fix round 1: 
 		);
 		await mkdir(join(a, "node_modules"), { recursive: true });
 		// npm's `file:` dependency: a link out of node_modules.
-		await symlink(join(app, "src"), join(a, "node_modules", "base"), "dir");
+		await symlink(join(app, "src"), join(a, "node_modules", "base"), "junction");
 		const b = await writePlugin(
 			root,
 			"b",
@@ -640,34 +641,44 @@ describe("building a facet: what lies outside the plugin (slice 12 fix round 1: 
 		);
 		await writePackage(c, "dep", { "package.json": '{ "name": "dep", "main": "index.js" }' });
 		// A link inside the package pointing out of it.
-		await symlink(join(app, "src", "core.ts"), join(c, "node_modules", "dep", "index.js"));
+		if (supportsFileSymlinks) await symlink(join(app, "src", "core.ts"), join(c, "node_modules", "dep", "index.js"));
 		const { plugins } = await discoverPlugins([root], { kinds: KINDS }, context);
 		const build = (name: string) =>
 			buildFacet(plugins.find((each) => each.name === name)!, "worker", { ...NODE, plugins }, context);
-		const outside = /: resolves outside the plugin's node_modules \(.*src\/core\.ts\)$/;
+		const outside = /: resolves outside the plugin's node_modules \(.*src[/\\]core\.ts\)$/;
 		expect(errors(await build("@test/a"))).toEqual([expect.stringMatching(outside)]);
 		expect(errors(await build("@test/b"))).toEqual([expect.stringMatching(outside)]);
-		expect(errors(await build("@test/c"))).toEqual([expect.stringMatching(outside)]);
+		if (supportsFileSymlinks) expect(errors(await build("@test/c"))).toEqual([expect.stringMatching(outside)]);
 	});
 
-	it("refuses a facet file linked out of its plugin, or to a file of another kind (Sol)", async () => {
-		const root = await tempRoot();
-		const away = await tempRoot();
-		await writeFiles(away, { "facet.ts": "export default { setup: () => {} };" });
-		const out = await writePlugin(root, "out", "@test/out", {});
-		await symlink(join(away, "facet.ts"), join(out, "worker.ts"));
-		const kind = await writePlugin(root, "kind", "@test/kind", { "web.tsx": "export default { setup: () => {} };" });
-		await symlink(join(kind, "web.tsx"), join(kind, "worker.ts"));
-		const { plugins } = await discoverPlugins([root], { kinds: KINDS }, context);
-		const build = (name: string) =>
-			buildFacet(plugins.find((each) => each.name === name)!, "worker", { ...NODE, kinds: KINDS, plugins }, context);
-		expect(errors(await build("@test/out"))).toEqual([
-			expect.stringMatching(/^worker\.ts: the facet file links out of its plugin/),
-		]);
-		expect(errors(await build("@test/kind"))).toEqual([
-			"worker.ts: links to a web file (web.tsx), not a worker facet",
-		]);
-	});
+	it.skipIf(!supportsFileSymlinks)(
+		"refuses a facet file linked out of its plugin, or to a file of another kind (Sol)",
+		async () => {
+			const root = await tempRoot();
+			const away = await tempRoot();
+			await writeFiles(away, { "facet.ts": "export default { setup: () => {} };" });
+			const out = await writePlugin(root, "out", "@test/out", {});
+			await symlink(join(away, "facet.ts"), join(out, "worker.ts"));
+			const kind = await writePlugin(root, "kind", "@test/kind", {
+				"web.tsx": "export default { setup: () => {} };",
+			});
+			await symlink(join(kind, "web.tsx"), join(kind, "worker.ts"));
+			const { plugins } = await discoverPlugins([root], { kinds: KINDS }, context);
+			const build = (name: string) =>
+				buildFacet(
+					plugins.find((each) => each.name === name)!,
+					"worker",
+					{ ...NODE, kinds: KINDS, plugins },
+					context,
+				);
+			expect(errors(await build("@test/out"))).toEqual([
+				expect.stringMatching(/^worker\.ts: the facet file links out of its plugin/),
+			]);
+			expect(errors(await build("@test/kind"))).toEqual([
+				"worker.ts: links to a web file (web.tsx), not a worker facet",
+			]);
+		},
+	);
 
 	it("refuses a Node builtin in a copied file (Sol)", async () => {
 		const root = await tempRoot();
