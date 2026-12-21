@@ -1,5 +1,5 @@
 {
-	"name": "pi-monorepo",
+	"name": "stellarrealm",
 	"private": true,
 	"type": "module",
 	"workspaces": [

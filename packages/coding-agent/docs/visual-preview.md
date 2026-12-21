@@ -4,11 +4,11 @@
 
 ## 准备渲染工具
 
-从源码使用 `sr` 时，在 StellarRealm 仓库根目录安装锁定的依赖，再安装 Chromium 的无头版本。
+从源码使用 `sr` 时，在 StellarRealm 仓库根目录安装锁定的依赖，再用 Playwright 安装完整的 Chromium 和默认截图所用的 Headless Shell。
 
 ```sh
 npm ci --ignore-scripts
-npx playwright-core install --only-shell chromium
+npx playwright-core install chromium
 ```
 
 已有可用的 Chromium 时，可以把 `STELLAR_CHROMIUM_PATH` 设为其可执行文件的绝对路径。网页工具会在新的浏览器会话中加载本机地址，默认视口为 1280 × 800。希望检查登录页、展开的菜单等特定状态时，可以准备一条直接展示该状态的本地测试路由。
@@ -18,7 +18,7 @@ npx playwright-core install --only-shell chromium
 ```powershell
 $previewDir = Join-Path $HOME ".pi/agent/tools/visual-preview"
 npm install --prefix $previewDir --ignore-scripts --save-exact playwright-core@1.62.1
-node "$previewDir/node_modules/playwright-core/cli.js" install --only-shell chromium
+node "$previewDir/node_modules/playwright-core/cli.js" install chromium
 ```
 
 PDF 预览只需要 Poppler。Windows 可执行 `winget install --exact --id oschwartz10612.Poppler`，macOS 可执行 `brew install poppler`，Debian 或 Ubuntu 可安装 `poppler-utils`。安装后在新终端执行 `pdftoppm -v` 检查命令是否可用。
