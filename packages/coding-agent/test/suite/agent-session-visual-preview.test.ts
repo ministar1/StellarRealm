@@ -26,8 +26,8 @@ it("honors old screenshot exclusions and never previews a changed PDF automatica
 		]);
 		await harness.session.prompt("Write the file.");
 		const tools = harness.session.getActiveToolNames();
-		expect(tools.filter((name) => ["browser", "screenshot_web", "preview_pdf"].includes(name))).toEqual([
-			"preview_pdf",
+		expect(tools.filter((name) => ["browser", "screenshot_web", "pdf", "preview_pdf"].includes(name))).toEqual([
+			"pdf",
 		]);
 		expect(harness.session.messages.map((m) => m.role)).toEqual([
 			"system",

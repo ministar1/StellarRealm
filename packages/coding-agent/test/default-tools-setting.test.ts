@@ -378,14 +378,32 @@ describe("defaultTools setting", () => {
 			session.dispose();
 		});
 
-		it("keeps the browser unavailable after reload when a legacy session removed screenshots", async () => {
-			const manager = createRecordedSession(["read", "screenshot_web"]);
-			recordLoadoutChange(manager, [], ["screenshot_web"]);
+		it.each([
+			{ removed: "screenshot_web", remaining: "pdf" },
+			{ removed: "preview_pdf", remaining: "browser" },
+		])("preserves a legacy session's removal of $removed across reload", async ({ removed, remaining }) => {
+			const manager = createRecordedSession(["read", "screenshot_web", "preview_pdf"]);
+			recordLoadoutChange(manager, [], [removed]);
 			const session = await resume(manager, {}, [{ name: "visual-preview", factory: visualPreview, builtin: true }]);
 			try {
-				expect(session.getActiveToolNames()).toEqual(["read", "preview_pdf"]);
+				expect(session.getActiveToolNames()).toEqual(["read", remaining]);
 				await session.reload();
-				expect(session.getCallableToolNames()).toEqual(["read", "preview_pdf"]);
+				expect(session.getCallableToolNames()).toEqual(["read", remaining]);
+			} finally {
+				session.dispose();
+			}
+		});
+
+		it.each([
+			{ options: { tools: ["preview_pdf", "screenshot_web"] }, expected: ["pdf"] },
+			{ options: { excludeTools: ["preview_pdf"] }, expected: ["read", "browser"] },
+			{ options: { tools: ["-preview_pdf", "+pdf"] }, expected: ["read", "browser", "pdf"] },
+		])("applies legacy visual tool settings to the built-ins: $options", async ({ options, expected }) => {
+			const session = await resume(createRecordedSession(["read", "preview_pdf"]), options, [
+				{ name: "visual-preview", factory: visualPreview, builtin: true },
+			]);
+			try {
+				expect(session.getCallableToolNames()).toEqual(expected);
 			} finally {
 				session.dispose();
 			}

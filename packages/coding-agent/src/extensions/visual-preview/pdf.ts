@@ -4,24 +4,26 @@ import { type Static, Type } from "typebox";
 import { renderPdfOverview } from "./pdf-overview.ts";
 import { PDF_BASE_EDGE, pdfPageInfo, pdfPageText, renderPdf, resolvePdfFile } from "./render.ts";
 
-const actions = [
-	"open",
-	"info",
-	"render",
-	"goto",
-	"zoom",
-	"crop",
-	"overview",
-	"next",
-	"previous",
-	"text",
-	"close",
-] as const;
+const pageFields = ["path", "page"];
+const renderFields = [...pageFields, "scale"];
+const fields = {
+	open: pageFields,
+	info: pageFields,
+	render: renderFields,
+	goto: renderFields,
+	zoom: renderFields,
+	crop: [...renderFields, "clip"],
+	overview: [...pageFields, "count"],
+	next: ["path", "scale"],
+	previous: ["path", "scale"],
+	text: [...pageFields, "offset"],
+	close: [],
+} satisfies Record<string, string[]>;
 const coordinate = Type.Integer({ minimum: 0, maximum: PDF_BASE_EDGE - 1 });
 const length = Type.Integer({ minimum: 1, maximum: PDF_BASE_EDGE });
 export const pdfParameters = Type.Object(
 	{
-		action: Type.Optional(Type.Unsafe<(typeof actions)[number]>({ type: "string", enum: actions })),
+		action: Type.Unsafe<keyof typeof fields>({ type: "string", enum: Object.keys(fields) }),
 		path: Type.Optional(
 			Type.String({ minLength: 1, description: "Project PDF. Omit to reuse the current document." }),
 		),
@@ -32,7 +34,8 @@ export const pdfParameters = Type.Object(
 			Type.Number({
 				minimum: 0.25,
 				maximum: 4,
-				description: "1 = 1600 px long edge. Crop defaults to 2. Use a smaller clip or scale above 16 megapixels.",
+				description:
+					"1 = 1600 px long edge. Persists across pages. Crop defaults to 2. Limit the rendered region to 16 megapixels.",
 			}),
 		),
 		clip: Type.Optional(
@@ -53,24 +56,23 @@ export const pdfParameters = Type.Object(
 
 type Input = Static<typeof pdfParameters>;
 type PageInfo = Awaited<ReturnType<typeof pdfPageInfo>>;
+const PAGE_CACHE_LIMIT = 32;
 
 export function pdfNeedsImage(action: Input["action"]): boolean {
 	return action !== "info" && action !== "open" && action !== "text" && action !== "close";
 }
 
-function validate(args: Input) {
-	const { action = "render", page, scale, clip, count } = args;
-	if (action === "close" && Object.keys(args).length > 1) throw new Error("close 不接受其他参数。");
+function validate(args: Input): void {
+	const { action, page, scale, clip } = args;
+	if (!Object.hasOwn(fields, action)) throw new Error("请指定有效的 PDF action。");
+	const allowed: readonly string[] = fields[action];
+	for (const key of Object.keys(args)) {
+		if (key !== "action" && !allowed.includes(key)) throw new Error(`${action} 不接受参数 ${key}。`);
+	}
 	if (action === "open" && !args.path) throw new Error("open 需要 path。");
 	if (action === "goto" && !page) throw new Error("goto 需要 page。");
-	if ((action === "next" || action === "previous") && page) throw new Error("连续翻页时请省略 page。");
 	if (action === "zoom" && !scale) throw new Error("zoom 需要 scale。");
-	if (scale !== undefined && !["render", "goto", "zoom", "crop", "next", "previous"].includes(action))
-		throw new Error(`${action} 不接受 scale。`);
 	if (action === "crop" && !clip) throw new Error("crop 需要 clip。");
-	if (clip && action !== "crop") throw new Error("仅 crop 接受 clip。");
-	if (count && action !== "overview") throw new Error("仅 overview 接受 count。");
-	if (args.offset !== undefined && action !== "text") throw new Error("仅 text 接受 offset。");
 }
 
 function scaledClip(info: PageInfo, clip: Input["clip"], scale: number) {
@@ -90,9 +92,20 @@ function textResult(data: Record<string, JsonValue>, text = JSON.stringify(data)
 	return { content: [{ type: "text", text }], structuredContent: data, details: {} };
 }
 
-/** Keep only the last successfully delivered location. Never keep an open document or cache its contents. */
+interface DocumentView {
+	sessionId: string;
+	input: string;
+	file: string;
+	version: string;
+	pages: Map<number, PageInfo>;
+	page: number;
+	scale: number;
+	clip?: Input["clip"];
+}
+
+/** Retain one view and bounded page metadata. Never keep document contents or an open file. */
 export class PdfSession {
-	private current?: { sessionId: string; file: string; page: number };
+	private current?: DocumentView;
 
 	close() {
 		this.current = undefined;
@@ -103,32 +116,55 @@ export class PdfSession {
 		cwd: string,
 		sessionId: string,
 		signal: AbortSignal,
-		image: (png: Buffer, note: string) => Promise<AgentToolResult>,
+		image: (png: Buffer, note: string, view: Record<string, JsonValue>) => Promise<AgentToolResult>,
 	): Promise<AgentToolResult> {
 		validate(args);
-		const { action = "render", path } = args;
+		const { action, path } = args;
 		if (action === "close" || this.current?.sessionId !== sessionId) this.close();
 		if (action === "close") return textResult({ closed: true });
 
-		const input = path ?? this.current?.file;
+		const input = path ?? this.current?.input;
 		if (!input) throw new Error("尚未选择 PDF，请先提供 path。");
-		const file = await resolvePdfFile(cwd, input);
-		const currentPage = this.current?.file === file ? this.current.page : undefined;
-		// Preserve preview_pdf({path}) = page 1 even if this file was previously viewed.
-		let page = args.page ?? (path ? 1 : (currentPage ?? 1));
+		// Resolve the original path on every call, including cache hits and symlink changes.
+		const { file, version } = await resolvePdfFile(cwd, input);
+		const document = this.current?.file === file ? this.current : undefined;
+		const current = action === "open" ? undefined : document;
+		const unchanged = document?.version === version;
+		const pages = unchanged ? document.pages : new Map<number, PageInfo>();
+		async function readPage(n: number): Promise<PageInfo> {
+			const cached = pages.get(n);
+			if (cached) return cached;
+			const oldest = pages.values().next().value;
+			if (oldest && n > oldest.pageCount) throw new Error(`页码超出 PDF 范围，共 ${oldest.pageCount} 页。`);
+			const info = await pdfPageInfo(file, n, signal);
+			if (oldest && pages.size >= PAGE_CACHE_LIMIT) pages.delete(oldest.page);
+			pages.set(n, info);
+			return info;
+		}
+
+		let page = args.page ?? current?.page ?? 1;
+		// Only correct an inherited position. An explicit invalid page must still fail.
+		if (current && !unchanged && args.page === undefined && page > 1) {
+			page = Math.min(page, (await readPage(1)).pageCount);
+		}
 		if (action === "next" || action === "previous") {
-			if (!currentPage) throw new Error("请先使用 info 或 render 选择要翻阅的 PDF。");
-			page = currentPage + (action === "next" ? 1 : -1);
+			if (!current) throw new Error("请先使用 open 或 render 选择要翻阅的 PDF。");
+			page += action === "next" ? 1 : -1;
 			if (page < 1) throw new Error("已经是 PDF 第一页。");
 		}
 
-		const info = await pdfPageInfo(file, page, signal);
+		const info = await readPage(page);
+		const edge = Math.round(PDF_BASE_EDGE * (args.scale ?? (action === "crop" ? 2 : (current?.scale ?? 1))));
+		const scale = edge / PDF_BASE_EDGE;
+		const keepClip = unchanged && current?.page === page && ["info", "text", "zoom"].includes(action);
+		const clip = keepClip ? current.clip : args.clip;
+		const view = { ...info, scale, clip: clip ?? null };
 		const label = `PDF 第 ${page}/${info.pageCount} 页`;
 		let result: AgentToolResult;
 		switch (action) {
 			case "open":
 			case "info":
-				result = textResult(info);
+				result = textResult(view);
 				break;
 			case "text": {
 				const source = await pdfPageText(file, page, signal);
@@ -141,7 +177,7 @@ export class PdfSession {
 				const nextOffset = end < source.length ? end : null;
 				const body = text || "此页没有可提取的文字，可能是扫描件或空白页。";
 				const more = nextOffset ? `\n[本页有后续文字，使用 text 和 offset=${nextOffset} 继续读取。]` : "";
-				result = textResult({ ...info, text, offset, nextOffset }, `${label}\n${body}${more}`);
+				result = textResult({ ...view, text, offset, nextOffset }, `${label}\n${body}${more}`);
 				break;
 			}
 			case "overview": {
@@ -150,20 +186,18 @@ export class PdfSession {
 				result = await image(
 					png,
 					`PDF 第 ${page}–${page + count - 1} 页，共 ${info.pageCount} 页。按行排列，图下为物理页码。`,
+					{ ...view, count },
 				);
 				break;
 			}
 			default: {
-				const edge = Math.round(PDF_BASE_EDGE * (args.scale ?? (args.clip ? 2 : 1)));
-				const scale = edge / PDF_BASE_EDGE;
-				const clip = scaledClip(info, args.clip, scale);
-				const png = await renderPdf(file, page, signal, edge, clip);
+				const png = await renderPdf(file, page, signal, edge, scaledClip(info, clip, scale));
 				const note = `${label}，1× 尺寸 ${info.baseWidth} × ${info.baseHeight} px，${clip ? "局部" : "整页"}渲染倍率 ${scale}×。`;
-				result = await image(png, note);
+				result = await image(png, note, view);
 			}
 		}
 		signal.throwIfAborted();
-		this.current = { sessionId, file, page };
+		this.current = { sessionId, input, file, version, pages, page, scale, clip: clip && { ...clip } };
 		return result;
 	}
 }

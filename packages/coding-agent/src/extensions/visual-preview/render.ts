@@ -8,15 +8,18 @@ import { getPackageDir, getToolsDir, isBunBinary } from "../../config.ts";
 
 const run = promisify(execFile);
 
-export async function resolvePdfFile(cwd: string, input: string): Promise<string> {
+export async function resolvePdfFile(cwd: string, input: string) {
 	const root = await realpath(cwd);
 	const file = await realpath(resolve(root, input));
 	const path = relative(root, file);
 	if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) {
 		throw new Error("请选择当前项目目录中的文件。");
 	}
-	if (!(await stat(file)).isFile()) throw new Error("请选择项目中的 PDF 文件。");
-	return file;
+	const stats = await stat(file, { bigint: true });
+	if (!stats.isFile()) throw new Error("请选择项目中的 PDF 文件。");
+	// Both in-place edits and atomic replacements must invalidate cached page dimensions.
+	const version = [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join("/");
+	return { file, version };
 }
 
 export function parseLocalPreviewUrl(input: string): URL | undefined {
@@ -143,7 +146,7 @@ function pageRange(page: number): string[] {
 	return ["-f", String(page), "-l", String(page)];
 }
 
-/** Query a single page on every call. Rebuilt PDFs can change length, page boxes or rotation. */
+/** Query a single page since page boxes and rotation can vary within a document. */
 export async function pdfPageInfo(file: string, page: number, signal: AbortSignal) {
 	const output = (await poppler("pdfinfo", [...pageRange(page), file], signal)).toString("utf8");
 	const pageCount = Number(/^Pages:\s+(\d+)/m.exec(output)?.[1]);

@@ -27,7 +27,7 @@ export default function visualPreview(pi: ExtensionAPI) {
 		const skillPaths: string[] = [];
 		for (const [tool, name] of [
 			["browser", "web-testing"],
-			["preview_pdf", "pdf-review"],
+			["pdf", "pdf-review"],
 		]) {
 			if (active.includes(tool) && !commands.some((command) => command.name === `skill:${name}`)) {
 				skillPaths.push(join(getDocsPath(), "skills", name, "SKILL.md"));
@@ -83,10 +83,10 @@ export default function visualPreview(pi: ExtensionAPI) {
 		},
 	});
 	pi.registerTool({
-		name: "preview_pdf",
+		name: "pdf",
 		label: "PDF 阅读器",
 		description:
-			"Review a project PDF. Default render shows one page (path alone starts at page 1). open/info returns page count and dimensions. text extracts one page without OCR. overview shows numbered thumbnails starting at page. goto, next and previous render a page. zoom requires scale. crop re-renders a clip at higher resolution. Omit path to reuse the last successful document and page. close forgets the position.",
+			"Review a project PDF. open requires path and resets the view. info returns page count, dimensions, scale and clip. text extracts one page without OCR. overview shows numbered thumbnails starting at page. render shows the full page. goto (requires page), next and previous keep the zoom and show full pages. crop selects a clip. zoom changes scale for the current selection or page. Omit path and page to reuse the last successful view. close clears it.",
 		promptSnippet: "Inspect PDF pages, thumbnails and magnified regions or extract page text",
 		promptGuidelines: [
 			"For PDF layout, pagination, charts or scans, inspect the relevant page. Inspect it again after regenerating the PDF if no current preview has been returned.",
@@ -97,9 +97,10 @@ export default function visualPreview(pi: ExtensionAPI) {
 		annotations: { readOnlyHint: true, openWorldHint: false },
 		async execute(_id, args, signal, _update, ctx) {
 			const stop = start(ctx, signal, pdfNeedsImage(args.action));
-			return pdf.run(args, ctx.cwd, ctx.sessionManager.getSessionId(), stop, (bytes, note) =>
-				imageResult(ctx, stop, bytes, note),
-			);
+			return pdf.run(args, ctx.cwd, ctx.sessionManager.getSessionId(), stop, async (bytes, note, view) => {
+				const result = await imageResult(ctx, stop, bytes, note);
+				return { ...result, structuredContent: { ...view, ...result.structuredContent } };
+			});
 		},
 	});
 }

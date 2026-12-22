@@ -1963,7 +1963,15 @@ export class AgentSession {
 				.flatMap((message) => [...(message.toolsAdded ?? []), ...(message.toolsRemoved ?? [])])
 				.map((tool) => tool.name),
 		);
-		const recorded = getCurrentTools(systemMessages).map((tool) => tool.name);
+		const migratePdf =
+			this._toolDefinitions.get("pdf")?.sourceInfo.path === "builtin:visual-preview" &&
+			!this._toolDefinitions.has("preview_pdf");
+		const recorded = getCurrentTools(systemMessages).flatMap(({ name }) => {
+			if (!migratePdf || name !== "preview_pdf") return [name];
+			// Once a branch has used the new name, its explicit choice takes precedence.
+			return mentioned.has("pdf") ? [] : ["pdf"];
+		});
+		if (migratePdf && mentioned.has("preview_pdf")) mentioned.add("pdf");
 		if (
 			mentioned.has("screenshot_web") &&
 			!recorded.includes("screenshot_web") &&
@@ -1978,11 +1986,14 @@ export class AgentSession {
 				!mentioned.has(name) && !this._baseToolDefinitions.has(name) && this._isActivatedOnRegistration(name),
 		);
 		// The recorded loadout plus the new tools, with `--tools +name`/`-name` applied.
-		const names = applyToolModifiers([...recorded, ...newTools], modifiers);
+		const overrides = migratePdf
+			? modifiers.map((entry) => entry.replace(/^([+-])preview_pdf$/, "$1pdf"))
+			: modifiers;
+		const names = applyToolModifiers([...recorded, ...newTools], overrides);
 		// Recorded tools that are not registered yet, such as MCP tools of servers still connecting, are
 		// activated when they register. Excluded tools never register, so they are not kept pending.
 		this._pendingToolNames = new Set(names.filter((name) => this._isAllowedTool(name)));
-		this._restoredToolNames = new Set(applyToolModifiers(recorded, modifiers));
+		this._restoredToolNames = new Set(applyToolModifiers(recorded, overrides));
 		// Ignores names that are not registered.
 		this._setActiveTools(names);
 	}
@@ -3721,16 +3732,25 @@ export class AgentSession {
 				sourceInfo: createSyntheticSourceInfo(`<sdk:${definition.name}>`, { source: "sdk" }),
 			})),
 		].filter(({ definition, sourceInfo }) => {
-			if (!this._isAllowedTool(definition.name)) return false;
-			if (definition.name !== "browser" || sourceInfo.path !== "builtin:visual-preview") return true;
-			// A screenshot exclusion must survive the merge. Never promote an old allowlist
-			// entry to permission for a tool that can click and submit forms.
-			if (this._excludedTools?.("screenshot_web")) return false;
-			if (allowedTools) return true;
+			const { name } = definition;
+			if (sourceInfo.path !== "builtin:visual-preview" || (name !== "browser" && name !== "pdf")) {
+				return this._isAllowedTool(name);
+			}
+			// Preserve exclusions for both renames. Only PDF kept the same permissions:
+			// an old screenshot allowlist entry must never grant browser interaction.
+			const legacy = name === "pdf" ? "preview_pdf" : "screenshot_web";
+			if (this._excludedTools?.(name) || this._excludedTools?.(legacy)) return false;
+			if (allowedTools) return allowedTools(name) || (name === "pdf" && allowedTools(legacy));
 			const configured = this.settingsManager.getSettings().defaultTools;
 			const modifiers = [...(Array.isArray(configured) ? configured : []), ...this._defaultToolModifiers];
 			return !modifiers
-				.findLast((name) => name === "-screenshot_web" || name === "-browser" || name === "+browser")
+				.findLast(
+					(entry) =>
+						entry === `-${legacy}` ||
+						entry === `-${name}` ||
+						entry === `+${name}` ||
+						(name === "pdf" && entry === `+${legacy}`),
+				)
 				?.startsWith("-");
 		});
 		const definitionRegistry = new Map<string, ToolDefinitionEntry>(
@@ -3793,7 +3813,7 @@ export class AgentSession {
 			for (const toolName of this._toolRegistry.keys()) {
 				// Naming or matching a tool activates it even when it is not active by default. MCP tools
 				// kept registered without being named stay inactive.
-				if (allowedTools(toolName) && this._isDeclarable(toolName)) {
+				if ((!isMcpToolName(toolName) || allowedTools(toolName)) && this._isDeclarable(toolName)) {
 					nextActiveToolNames.push(toolName);
 				}
 			}

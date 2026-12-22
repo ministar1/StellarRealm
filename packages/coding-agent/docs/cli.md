@@ -159,7 +159,7 @@ The MCP resource tools (`list_mcp_resources`, `list_mcp_resource_templates`, `re
 | `codemode` | Run JavaScript that calls the other tools, for example in parallel with `Promise.allSettled`; only the script's output reaches the model |
 | `tool_search` | Search tools that are not declared to the model (`codemode` and `deferred` exposure, such as MCP tools) and declare the matches for the next call |
 | `browser` | Navigate and interact with a local page, inspect elements and diagnostics, run assertions and take screenshots on demand |
-| `preview_pdf` | Check page dimensions, extract text, browse pages, magnify a region or render numbered thumbnails |
+| `pdf` | Use an explicit `action` to inspect page dimensions, extract text, browse pages, magnify a region or render numbered thumbnails |
 
 ### Configure codemode
 
