@@ -4,7 +4,7 @@ import { getDocsPath } from "../../config.ts";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
 import { processImage } from "../../utils/image-process.ts";
 import { BrowserSession, browserParameters } from "./browser.ts";
-import { renderPdf } from "./render.ts";
+import { PdfSession, pdfNeedsImage, pdfParameters } from "./pdf.ts";
 
 const outputSchema = Type.Object({
 	type: Type.Literal("image"),
@@ -15,7 +15,11 @@ const outputSchema = Type.Object({
 
 export default function visualPreview(pi: ExtensionAPI) {
 	const browser = new BrowserSession();
-	pi.on("session_shutdown", () => browser.shutdown());
+	const pdf = new PdfSession();
+	pi.on("session_shutdown", () => {
+		pdf.close();
+		return browser.shutdown();
+	});
 	pi.on("resources_discover", (_event, ctx) => {
 		if (!ctx.isProjectTrusted()) return;
 		const active = pi.getActiveTools();
@@ -41,7 +45,7 @@ export default function visualPreview(pi: ExtensionAPI) {
 		return signal ? AbortSignal.any([signal, deadline]) : deadline;
 	}
 
-	async function imageResult(ctx: ExtensionContext, stop: AbortSignal, bytes: Buffer) {
+	async function imageResult(ctx: ExtensionContext, stop: AbortSignal, bytes: Buffer, caption?: string) {
 		stop.throwIfAborted();
 		// Use the same conversion and model-specific resize profile as the read tool.
 		const result = await processImage(bytes, "image/png", {
@@ -51,7 +55,7 @@ export default function visualPreview(pi: ExtensionAPI) {
 		stop.throwIfAborted();
 		if (!result.ok) throw new Error(result.message);
 		const image = { type: "image" as const, data: result.data, mimeType: result.mimeType };
-		const note = result.hints.join("\n");
+		const note = [caption, ...result.hints].filter(Boolean).join("\n");
 		return {
 			content: note ? [{ type: "text" as const, text: note }, image] : [image],
 			structuredContent: { ...image, note },
@@ -80,21 +84,22 @@ export default function visualPreview(pi: ExtensionAPI) {
 	});
 	pi.registerTool({
 		name: "preview_pdf",
-		label: "PDF 页面预览",
-		description: "将当前项目中 PDF 的指定页渲染为图片。页码从 1 开始，默认第 1 页。",
-		promptSnippet: "Inspect one rendered page of a local PDF",
+		label: "PDF 阅读器",
+		description:
+			"Review a project PDF. Default render shows one page (path alone starts at page 1). open/info returns page count and dimensions. text extracts one page without OCR. overview shows numbered thumbnails starting at page. goto, next and previous render a page. zoom requires scale. crop re-renders a clip at higher resolution. Omit path to reuse the last successful document and page. close forgets the position.",
+		promptSnippet: "Inspect PDF pages, thumbnails and magnified regions or extract page text",
 		promptGuidelines: [
 			"For PDF layout, pagination, charts or scans, inspect the relevant page. Inspect it again after regenerating the PDF if no current preview has been returned.",
 		],
-		parameters: Type.Object({
-			path: Type.String(),
-			page: Type.Optional(Type.Integer({ minimum: 1, maximum: 2_147_483_647 })),
-		}),
-		outputSchema,
+		executionMode: "sequential",
+		parameters: pdfParameters,
+		outputSchema: Type.Union([outputSchema, Type.Object({}, { additionalProperties: true })]),
 		annotations: { readOnlyHint: true, openWorldHint: false },
-		async execute(_id, { path, page = 1 }, signal, _update, ctx) {
-			const stop = start(ctx, signal, true);
-			return imageResult(ctx, stop, await renderPdf(ctx.cwd, path, page, stop));
+		async execute(_id, args, signal, _update, ctx) {
+			const stop = start(ctx, signal, pdfNeedsImage(args.action));
+			return pdf.run(args, ctx.cwd, ctx.sessionManager.getSessionId(), stop, (bytes, note) =>
+				imageResult(ctx, stop, bytes, note),
+			);
 		},
 	});
 }

@@ -8,11 +8,14 @@ import { getPackageDir, getToolsDir, isBunBinary } from "../../config.ts";
 
 const run = promisify(execFile);
 
-export function requireProjectPath(root: string, file: string): string {
+export async function resolvePdfFile(cwd: string, input: string): Promise<string> {
+	const root = await realpath(cwd);
+	const file = await realpath(resolve(root, input));
 	const path = relative(root, file);
 	if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) {
 		throw new Error("请选择当前项目目录中的文件。");
 	}
+	if (!(await stat(file)).isFile()) throw new Error("请选择项目中的 PDF 文件。");
 	return file;
 }
 
@@ -105,26 +108,76 @@ export async function launchLocalPage(signal: AbortSignal) {
 	}
 }
 
-export async function renderPdf(cwd: string, input: string, page: number, signal: AbortSignal): Promise<Buffer> {
+async function poppler(
+	command: "pdfinfo" | "pdftoppm" | "pdftotext",
+	args: string[],
+	signal: AbortSignal,
+): Promise<Buffer> {
 	signal.throwIfAborted();
-	const root = await realpath(cwd);
-	const file = requireProjectPath(root, await realpath(resolve(root, input)));
-	if (!(await stat(file)).isFile()) throw new Error("请选择项目中的 PDF 文件。");
-	const number = String(page);
 	try {
-		// Without an output prefix, Poppler writes the requested page's PNG to stdout.
-		const { stdout } = await run(
-			"pdftoppm",
-			["-f", number, "-l", number, "-singlefile", "-scale-to", "1600", "-png", file],
-			{ encoding: "buffer", signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
-		);
+		const { stdout } = await run(command, args, {
+			encoding: "buffer",
+			signal,
+			windowsHide: true,
+			maxBuffer: 16 * 1024 * 1024,
+			env: { ...process.env, LC_ALL: "C" },
+		});
 		return stdout;
 	} catch (error) {
+		signal.throwIfAborted();
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-			throw new Error("找不到 pdftoppm。请安装 Poppler，将可执行文件目录加入 PATH，再重新启动 sr。", {
+			throw new Error(`找不到 ${command}。请安装 Poppler，将可执行文件目录加入 PATH，再重新启动 sr。`, {
 				cause: error,
 			});
 		}
+		if (error instanceof Error && error.message.includes("Wrong page range")) {
+			throw new Error("页码超出 PDF 范围，请用 info 查看总页数。", { cause: error });
+		}
 		throw error;
 	}
+}
+
+export const PDF_BASE_EDGE = 1600;
+
+function pageRange(page: number): string[] {
+	return ["-f", String(page), "-l", String(page)];
+}
+
+/** Query a single page on every call. Rebuilt PDFs can change length, page boxes or rotation. */
+export async function pdfPageInfo(file: string, page: number, signal: AbortSignal) {
+	const output = (await poppler("pdfinfo", [...pageRange(page), file], signal)).toString("utf8");
+	const pageCount = Number(/^Pages:\s+(\d+)/m.exec(output)?.[1]);
+	const size = /^Page\s+(?:\d+\s+)?size:\s+([\d.]+)\s+x\s+([\d.]+)\s+pts/m.exec(output);
+	const rotation = Number(/^Page\s+(?:\d+\s+)?rot:\s+(-?\d+)/m.exec(output)?.[1]);
+	if (!pageCount || !size || !Number.isFinite(rotation)) throw new Error("无法读取 PDF 页数、尺寸或旋转角度。");
+	let widthPt = Number(size[1]);
+	let heightPt = Number(size[2]);
+	if (!(widthPt > 0 && heightPt > 0)) throw new Error("PDF 页面尺寸无效。");
+	if (rotation % 180 !== 0) [widthPt, heightPt] = [heightPt, widthPt];
+	const longest = Math.max(widthPt, heightPt);
+	const baseWidth = Math.ceil((widthPt / longest) * PDF_BASE_EDGE);
+	const baseHeight = Math.ceil((heightPt / longest) * PDF_BASE_EDGE);
+	return { page, pageCount, widthPt, heightPt, rotation, baseWidth, baseHeight };
+}
+
+export async function pdfPageText(file: string, page: number, signal: AbortSignal): Promise<string> {
+	const bytes = await poppler(
+		"pdftotext",
+		[...pageRange(page), "-layout", "-nopgbrk", "-enc", "UTF-8", "-eol", "unix", file, "-"],
+		signal,
+	);
+	return bytes.toString("utf8").trimEnd();
+}
+
+export async function renderPdf(
+	file: string,
+	page: number,
+	signal: AbortSignal,
+	longEdge: number,
+	clip?: { x: number; y: number; width: number; height: number },
+): Promise<Buffer> {
+	// Match pdfinfo's visible page size, including documents with a smaller CropBox.
+	const args = [...pageRange(page), "-singlefile", "-cropbox", "-scale-to", String(longEdge)];
+	if (clip) args.push("-x", String(clip.x), "-y", String(clip.y), "-W", String(clip.width), "-H", String(clip.height));
+	return poppler("pdftoppm", [...args, "-png", file], signal);
 }

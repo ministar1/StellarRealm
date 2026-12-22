@@ -152,14 +152,14 @@ The MCP resource tools (`list_mcp_resources`, `list_mcp_resource_templates`, `re
 | `find` | Find paths using glob patterns |
 | `ls` | List directory contents |
 
-[MCP](mcp.md#control-tool-exposure) can activate `codemode` and `tool_search` based on server configuration. [Browser testing and PDF preview](visual-preview.md) require a trusted local project. Only screenshots and PDF previews require image input.
+[MCP](mcp.md#control-tool-exposure) can activate `codemode` and `tool_search` based on server configuration. [Browser testing and PDF preview](visual-preview.md) require a trusted local project. Only screenshots and rendered PDF images require image input. Text-only models can inspect PDF metadata and extract page text.
 
 | Built-in extension | Purpose |
 |---|---|
 | `codemode` | Run JavaScript that calls the other tools, for example in parallel with `Promise.allSettled`; only the script's output reaches the model |
 | `tool_search` | Search tools that are not declared to the model (`codemode` and `deferred` exposure, such as MCP tools) and declare the matches for the next call |
 | `browser` | Navigate and interact with a local page, inspect elements and diagnostics, run assertions and take screenshots on demand |
-| `preview_pdf` | Render a page of a PDF in the current project |
+| `preview_pdf` | Check page dimensions, extract text, browse pages, magnify a region or render numbered thumbnails |
 
 ### Configure codemode
 

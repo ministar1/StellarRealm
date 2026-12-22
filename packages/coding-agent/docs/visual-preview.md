@@ -1,6 +1,6 @@
 # 本地浏览器测试与 PDF 预览
 
-在受信任的本地项目里，直接告诉 `sr` 要验证的页面和行为，例如“打开 http://127.0.0.1:5173 ，添加一条待办，确认列表多了一条，再看看按钮有没有被遮住”。请先确保开发服务已经运行。模型可以通过 `browser` 连续操作同一页面。只有网页截图和 `preview_pdf` 需要支持并启用图片输入。
+在受信任的本地项目里，直接告诉 `sr` 要验证的页面和行为，例如“打开 http://127.0.0.1:5173 ，添加一条待办，确认列表多了一条，再看看按钮有没有被遮住”。请先确保开发服务已经运行。模型可以通过 `browser` 连续操作同一页面。只有网页截图和 PDF 图像需要支持并启用图片输入。纯文本模型也可以查询 PDF 页数、尺寸和提取文字。
 
 内置的 [web-testing](skills/web-testing/SKILL.md) 和 [pdf-review](skills/pdf-review/SKILL.md) 提供验证步骤。模型可按任务读取，也可以用 `/skill:web-testing` 或 `/skill:pdf-review` 加上任务说明显式调用。使用 `--no-skills` 可以关闭自动发现，预览工具仍可直接使用。
 
@@ -40,11 +40,32 @@
 
 ## 查看 PDF
 
-`preview_pdf` 将当前项目中的 PDF 指定页渲染为图片。页码从 1 开始，默认为第 1 页。例如，可以让 `sr` 检查报告第二页的表格。
+`preview_pdf` 只读取当前项目内的文件。原来的 `{"path":"out/report.pdf","page":2}` 仍会渲染第 2 页。指定文件但省略页码时从第 1 页开始。页码按文件中的实际顺序从 1 计数。
 
-```json
-{"path":"out/report.pdf","page":2}
+例如，先查看报告的缩略图，再放大第 2 页的表格，核对跨页内容。每行是一次工具调用。
+
+```jsonl
+{"action":"open","path":"out/report.pdf"}
+{"action":"overview","count":6}
+{"action":"goto","page":2}
+{"action":"crop","clip":{"x":120,"y":320,"width":700,"height":400},"scale":2}
+{"action":"next"}
+{"action":"text"}
+{"action":"close"}
 ```
+
+| 操作 | 行为 |
+| --- | --- |
+| `open`、`info` | `open` 需要 `path`。`info` 可复用当前文件。返回页码、总页数、旋转角度、可见页面宽高（点）和 1× 像素尺寸。 |
+| `render`、`goto` | 渲染单页。`render` 是默认操作，`goto` 需要指定 `page`。 |
+| `next`、`previous` | 在同一文档内前进或后退一页并返回图片。越界会提示错误并保留原位置。 |
+| `zoom` | 使用 `scale` 重新渲染整页，范围为 0.25–4。1× 时长边为 1600 像素。 |
+| `crop` | 从 PDF 原文档高分辨率渲染 `clip` 指定的区域，默认 2×。以旋转后可见页面的左上角为原点，`x`、`y`、`width`、`height` 均使用 1× 像素。 |
+| `overview` | 从指定页开始，按行生成带页码的缩略图总览。`count` 为 1–12，默认 9，遇到末页提前结束。当前位置为总览首张。 |
+| `text` | 提取单页文字层，尽量保留布局。长页可按提示将 `nextOffset` 作为下一次的 `offset` 续读。扫描件和空白页可能无文字，不执行 OCR。 |
+| `close` | 清除当前文档和页码。退出会话、重新加载扩展也会清除位置。 |
+
+同一会话内，省略 `path` 可复用上次成功查看的文档，再省略 `page` 则沿用页码。每次调用重新读取文件，所以重新生成 PDF 后可以直接复查。倍率只用于当次请求。整页图受模型图片尺寸限制，检查小字时优先用 `crop`。先用 `info` 获取 `baseWidth` 和 `baseHeight`，按此尺寸选取区域。单次渲染区域最多 16,777,216 像素。
 
 ## 迁移旧配置
 
@@ -71,4 +92,4 @@ npm install --prefix $previewDir --ignore-scripts --save-exact playwright-core@1
 node "$previewDir/node_modules/playwright-core/cli.js" install chromium
 ```
 
-PDF 预览只需要 Poppler。Windows 可执行 `winget install --exact --id oschwartz10612.Poppler`，macOS 可执行 `brew install poppler`，Debian 或 Ubuntu 可安装 `poppler-utils`。安装后在新终端执行 `pdftoppm -v` 检查命令是否可用。
+PDF 阅读使用 Poppler。Windows 可执行 `winget install --exact --id oschwartz10612.Poppler`，macOS 可执行 `brew install poppler`，Debian 或 Ubuntu 可安装 `poppler-utils`。安装后在新终端分别执行 `pdfinfo -v`、`pdftoppm -v` 和 `pdftotext -v`，检查元数据、图像渲染和文字提取工具是否可用。
