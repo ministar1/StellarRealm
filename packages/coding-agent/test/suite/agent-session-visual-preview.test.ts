@@ -1,76 +1,116 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxToolCall, type ImageContent, type TranscriptContext } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { chromium } from "playwright-core";
 import { expect, it, vi } from "vitest";
 import { CONFIG_DIR_NAME } from "../../src/config.ts";
 import visualPreview from "../../src/extensions/visual-preview/index.ts";
-import * as renderer from "../../src/extensions/visual-preview/render.ts";
-import { createHarness } from "./harness.ts";
+import { createHarness, getMessageText, getToolResult } from "./harness.ts";
 
-it("retries a changed page and delivers a late rebuild while respecting a blocked route", async () => {
-	const allowed = "http://localhost:5173/dashboard";
-	const blocked = "http://localhost:5173/private";
-	const image: ImageContent = {
-		type: "image",
-		mimeType: "image/png",
-		data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
-	};
-	const rebuilt: ImageContent = {
-		...image,
-		data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==",
-	};
-	const render = vi
-		.spyOn(renderer, "renderWeb")
-		.mockRejectedValueOnce(new Error("The development server is starting"))
-		.mockResolvedValueOnce(Buffer.from(image.data, "base64"))
-		.mockResolvedValue(Buffer.from(rebuilt.data, "base64"));
-	const received: ImageContent[][] = [];
-	function inspect({ messages }: TranscriptContext) {
-		const last = messages.at(-1);
-		received.push(
-			last?.role === "user" && Array.isArray(last.content) ? last.content.filter((c) => c.type === "image") : [],
-		);
-		return fauxAssistantMessage("Reviewed the available preview.");
-	}
-	let denials = 0;
-	const harness = await createHarness({
-		extensionFactories: [
-			visualPreview,
-			(pi) => {
-				pi.on("tool_call", (event) => {
-					if (event.toolName === "screenshot_web" && event.input.url === blocked) {
-						denials++;
-						return { block: true, reason: "Private route" };
-					}
-				});
-			},
-		],
-	});
+const extensionFactories = [{ factory: visualPreview, path: "builtin:visual-preview" }];
+
+it("honors old screenshot exclusions and never previews a changed PDF automatically", async () => {
+	const harness = await createHarness({ extensionFactories, excludedToolNames: ["screenshot_web"] });
 	try {
+		await harness.session.bindExtensions({});
 		const configDir = join(harness.tempDir, CONFIG_DIR_NAME);
 		mkdirSync(configDir, { recursive: true });
-		writeFileSync(
-			join(configDir, "visual-preview.json"),
-			JSON.stringify({ targets: [allowed, blocked].map((url) => ({ url, watch: ["app.css"] })) }),
-		);
-		await harness.session.bindExtensions({});
+		writeFileSync(join(configDir, "visual-preview.json"), JSON.stringify({ targets: [{ path: "out.pdf" }] }));
 		harness.setResponses([
-			fauxAssistantMessage(fauxToolCall("write", { path: "app.css", content: "h1 { color: navy; }" }), {
+			fauxAssistantMessage(fauxToolCall("write", { path: "out.pdf", content: "placeholder" }), {
 				stopReason: "toolUse",
 			}),
-			inspect,
-			inspect,
-			inspect,
+			fauxAssistantMessage("Done."),
 		]);
-		await harness.session.prompt("Change the heading color.");
-		const rendered = render.mock.calls.map(([url]) => url);
-		expect({ rendered, received, denials }).toEqual({
-			rendered: [allowed, allowed, allowed],
-			received: [[], [image], [rebuilt]],
-			denials: 1,
-		});
+		await harness.session.prompt("Write the file.");
+		const tools = harness.session.getActiveToolNames();
+		expect(tools.filter((name) => ["browser", "screenshot_web", "preview_pdf"].includes(name))).toEqual([
+			"preview_pdf",
+		]);
+		expect(harness.session.messages.map((m) => m.role)).toEqual([
+			"system",
+			"user",
+			"assistant",
+			"toolResult",
+			"assistant",
+		]);
 	} finally {
-		render.mockRestore();
 		harness.cleanup();
 	}
 });
+
+// Run with a local browser if available, without downloading anything in the test suite.
+const testBrowser = process.env.STELLAR_CHROMIUM_PATH || chromium.executablePath();
+it.runIf(process.env.STELLAR_CHROMIUM_PATH || existsSync(testBrowser))(
+	"interacts across turns, asserts and captures only on request",
+	async () => {
+		const harness = await createHarness({ extensionFactories });
+		const server = createServer((_request, response) => {
+			response.setHeader("Content-Type", "text/html");
+			response.end(`<input type="password" value="private-fixture"><input id="name">
+			<button onclick="document.querySelector('output').innerText = document.querySelector('#name').value; console.error('fixture')">Show</button>
+			<output></output>`);
+		});
+		try {
+			vi.stubEnv("STELLAR_CHROMIUM_PATH", testBrowser);
+			server.listen(0, "127.0.0.1");
+			await once(server, "listening");
+			const address = server.address();
+			if (!address || typeof address === "string") throw new Error("Missing test server address");
+			const url = `http://127.0.0.1:${address.port}/`;
+			await harness.session.bindExtensions({});
+			harness.setResponses([
+				fauxAssistantMessage(fauxToolCall("browser", { action: "open", url }), { stopReason: "toolUse" }),
+				fauxAssistantMessage("Ready."),
+			]);
+			await harness.session.prompt("Open the local page.");
+			const snapshot = getMessageText(getToolResult(harness, "browser"));
+			expect(snapshot).not.toContain("private-fixture");
+			const ref = snapshot.match(/button "Show".*?\[ref=(\w+)\]/)?.[1];
+			if (!ref) throw new Error(`Missing button ref in snapshot: ${snapshot}`);
+			harness.setResponses([
+				fauxAssistantMessage(
+					[
+						fauxToolCall("browser", { action: "fill", selector: "#name", value: "Ada" }),
+						fauxToolCall("browser", { action: "click", ref }),
+						fauxToolCall("browser", { action: "screenshot", selector: "output" }),
+						fauxToolCall("browser", { action: "assert", selector: "output", check: "text", expected: "Ada" }),
+						fauxToolCall("browser", {
+							action: "assert",
+							selector: "output",
+							check: "text",
+							expected: "Grace",
+							timeoutMs: 100,
+						}),
+						fauxToolCall("browser", { action: "checkpoint" }),
+						fauxToolCall("browser", { action: "reload" }),
+						fauxToolCall("browser", { action: "assert", check: "noConsoleErrors", scope: "navigation" }),
+						fauxToolCall("browser", { action: "assert", check: "noConsoleErrors", scope: "checkpoint" }),
+						fauxToolCall("browser", { action: "clear" }),
+						fauxToolCall("browser", { action: "console" }),
+						fauxToolCall("browser", { action: "close" }),
+					],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("Checked."),
+			]);
+			await harness.session.prompt("Test the form.");
+			const results = harness.session.messages.filter((m) => m.role === "toolResult");
+			expect(results.filter((m) => m.isError)).toEqual([results[5]]);
+			expect(results.filter((m) => m.content.some((block) => block.type === "image"))).toEqual([results[3]]);
+			expect(JSON.parse(getMessageText(results[5]))).toMatchObject({
+				selector: "output",
+				actual: "Ada",
+				passed: false,
+			});
+			expect(JSON.parse(getMessageText(results.at(-2)))).toMatchObject({ errors: 1, messages: [] });
+		} finally {
+			vi.unstubAllEnvs();
+			harness.cleanup();
+			server.close();
+		}
+	},
+	30_000,
+);

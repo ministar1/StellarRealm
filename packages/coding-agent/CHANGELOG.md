@@ -21,13 +21,15 @@
 - The web status panel shows five-hour and weekly OpenAI subscription usage. Sign in once for usage when using the direct ChatGPT login. The composer stays in place when the panel opens and notices fade after two seconds.
 - The web composer suggests project files as you type `@`. A button switches between queuing and steering while the agent works. The chat shows a seven-star working indicator, running tools and assistant updates, with tool history folded between updates.
 - Web projects use their folder names and support personal aliases. New web conversations generate editable titles from the first message. Archived sessions are available in the first settings pane.
-- Added `screenshot_web` and `preview_pdf` for trusted local projects. Configured pages can be rendered automatically after changes and inspected in the next model request. [Visual preview](docs/visual-preview.md)
+- Added a session-scoped `browser` tool for local interaction, accessibility snapshots, diagnostics, assertions and screenshots. Use `browser` with `action: "screenshot"` in place of `screenshot_web`. PDF pages remain available through `preview_pdf`. Both tools run on demand and ignore the former `.pi/visual-preview.json` triggers. [Browser testing and PDF preview](docs/visual-preview.md)
+- Bundled `web-testing` and `pdf-review` skills with the preview tools. Browser diagnostics can now cover a whole session, the most recent navigation or a checkpoint.
 - Added a collapsible project session sidebar with Chinese navigation hints to fullscreen mode. Press `F6` to choose a session or `Alt+S` to toggle the sidebar.
 - Added **Startup updates** under `/settings` → **Notices** (`notices.updates`) to turn off automatic changelogs and update notices. Use `/changelog` to view Pi's release history on demand.
 - Added MCP `2026-07-28`, the stateless revision. Pi still starts every connection with `initialize`, so existing servers work as before. Servers that reject `initialize` are spoken to with `2026-07-28`, and their tool list changes are followed with `subscriptions/listen`; a stdio server that exits or refuses `server/discover` after rejecting `initialize` is started once more. `"protocol": "2026-07-28"` in `mcp.json` uses it with servers that speak both revisions. See [Protocol versions](docs/mcp.md#protocol-versions). Based on [#12479](https://github.com/earendil-works/pi/pull/12479) by [@dmmulroy](https://github.com/dmmulroy) ([#10416](https://github.com/earendil-works/pi/issues/10416))
 
 ### Fixed
 
+- Failed browser assertions keep the last observed value and reject in codemode scripts. Reloading a resumed session respects previously disabled browser tools.
 - Fixed package resource overrides on Windows. The configuration selector recognizes existing entries with either path separator and writes new package patterns with forward slashes.
 - After you delete the active project, the web chat shows “当前无工作目录” and clears the old project name from the browser tab.
 - Long fallback titles and previously saved titles display a plain ellipsis in web session lists.
@@ -39,7 +41,6 @@
 - The web project picker skips unavailable working directories and old runtime-test projects. Runtime tests now keep their session history in a temporary profile.
 - Fixed WSL detection in terminals that start the shell without the WSL environment variables (for example from a systemd user service): the Windows keybinding defaults (`alt+v` image paste, `ctrl+q` follow-up) and the footer's branch polling for repos under `/mnt/<drive>` now apply there too, because all WSL checks share one detection that falls back to `/proc/version`.
 - Fixed HTML export dropping the `$` from the session cost and altering the embedded highlight.js, because `$$` and `$&` in inserted files were expanded as replacement patterns ([#12608](https://github.com/earendil-works/pi/issues/12608), [#12609](https://github.com/earendil-works/pi/pull/12609) by [@acmerfight](https://github.com/acmerfight))
-- Fixed automatic visual previews skipping the last edit after a transient render failure or a late web rebuild. [Visual preview](docs/visual-preview.md)
 
 ## [1.7.0] - 2026-11-27
 

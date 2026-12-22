@@ -58,9 +58,7 @@ async function restrictMainFrame(page: Page) {
 	await session.send("Fetch.enable", { patterns: [{ resourceType: "Document", requestStage: "Request" }] });
 }
 
-export async function renderWeb(input: string, ready: string | undefined, signal: AbortSignal): Promise<Buffer> {
-	const url = parseLocalPreviewUrl(input);
-	if (!url) throw new Error("请提供本机开发服务地址，例如 http://127.0.0.1:5173。");
+export async function launchLocalPage(signal: AbortSignal) {
 	signal.throwIfAborted();
 	const { chromium } = loadPlaywright();
 	const browser = await chromium
@@ -74,31 +72,36 @@ export async function renderWeb(input: string, ready: string | undefined, signal
 			}
 			throw error;
 		});
-	const close = () => {
-		void browser.close().catch(() => {});
-	};
-	signal.addEventListener("abort", close, { once: true });
 	try {
 		signal.throwIfAborted();
 		const page = await browser.newPage({
 			viewport: { width: 1280, height: 800 },
 			deviceScaleFactor: 1,
 			serviceWorkers: "block",
+			acceptDownloads: false,
 		});
+		// A popup's first navigation starts before the popup event. Only the original
+		// tab has a CDP guard for redirects, so don't let other tabs navigate.
+		await page.context().route("**/*", (route) => {
+			const request = route.request();
+			if (request.isNavigationRequest()) {
+				try {
+					if (request.frame().page() !== page) return route.abort();
+				} catch {
+					return route.abort(); // No frame yet, e.g. the initial request of a popup.
+				}
+			}
+			return route.continue();
+		});
+		page.on("popup", (popup) => void popup.close().catch(() => {}));
 		await restrictMainFrame(page);
 		page.setDefaultTimeout(10_000);
-		const response = await page.goto(url.href, { waitUntil: "domcontentloaded" });
-		if (response && !response.ok()) throw new Error(`开发服务返回 HTTP ${response.status()}。`);
-		if (ready) await page.locator(`css=${ready}`).first().waitFor({ state: "visible" });
-		else await page.waitForLoadState("load");
-		if (!parseLocalPreviewUrl(page.url())) throw new Error("页面已离开本地开发服务。");
-		return await page.screenshot({ type: "png", animations: "disabled" });
+		signal.throwIfAborted();
+		return { browser, page };
 	} catch (error) {
+		await browser.close().catch(() => {});
 		signal.throwIfAborted();
 		throw error;
-	} finally {
-		signal.removeEventListener("abort", close);
-		await browser.close();
 	}
 }
 

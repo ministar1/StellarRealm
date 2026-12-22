@@ -557,10 +557,7 @@ export class AgentSession {
 		this._installHiddenDeclarationsProjection();
 		this._installAgentForcedPromptProjection();
 
-		this._buildRuntime({
-			activeToolNames: this._initialActiveToolNames,
-			includeAllExtensionTools: true,
-		});
+		this._buildRuntime({ activeToolNames: this._initialActiveToolNames });
 		if (this._usesDefaultTools) this._restoreToolsFromTranscript(this._defaultToolModifiers);
 	}
 
@@ -1966,6 +1963,14 @@ export class AgentSession {
 				.flatMap((message) => [...(message.toolsAdded ?? []), ...(message.toolsRemoved ?? [])])
 				.map((tool) => tool.name),
 		);
+		const recorded = getCurrentTools(systemMessages).map((tool) => tool.name);
+		if (
+			mentioned.has("screenshot_web") &&
+			!recorded.includes("screenshot_web") &&
+			this._toolDefinitions.get("browser")?.sourceInfo.path === "builtin:visual-preview"
+		) {
+			mentioned.add("browser");
+		}
 		// Extension tools the branch never mentioned were registered after it recorded its loadout, so
 		// they are activated like newly registered tools. Built-in tools follow `defaultTools` instead.
 		const newTools = [...this._toolRegistry.keys()].filter(
@@ -1973,19 +1978,11 @@ export class AgentSession {
 				!mentioned.has(name) && !this._baseToolDefinitions.has(name) && this._isActivatedOnRegistration(name),
 		);
 		// The recorded loadout plus the new tools, with `--tools +name`/`-name` applied.
-		const names = applyToolModifiers(
-			[...getCurrentTools(systemMessages).map((tool) => tool.name), ...newTools],
-			modifiers,
-		);
+		const names = applyToolModifiers([...recorded, ...newTools], modifiers);
 		// Recorded tools that are not registered yet, such as MCP tools of servers still connecting, are
 		// activated when they register. Excluded tools never register, so they are not kept pending.
 		this._pendingToolNames = new Set(names.filter((name) => this._isAllowedTool(name)));
-		this._restoredToolNames = new Set(
-			applyToolModifiers(
-				getCurrentTools(systemMessages).map((tool) => tool.name),
-				modifiers,
-			),
-		);
+		this._restoredToolNames = new Set(applyToolModifiers(recorded, modifiers));
 		// Ignores names that are not registered.
 		this._setActiveTools(names);
 	}
@@ -3708,13 +3705,12 @@ export class AgentSession {
 		);
 	}
 
-	private _refreshToolRegistry(options?: { activeToolNames?: string[]; includeAllExtensionTools?: boolean }): void {
+	private _refreshToolRegistry(activeToolNames = this.getActiveToolNames()): void {
 		// Tools that were already activated on registration. A tool whose exposure changes to
 		// `direct` or `model-only` (for example from `hidden`) is activated like a new tool.
 		const previousActivatedOnRegistration = new Set(
 			[...this._toolRegistry.keys()].filter((name) => this._isActivatedOnRegistration(name)),
 		);
-		const previousActiveToolNames = this.getActiveToolNames();
 		const allowedTools = this._allowedTools;
 
 		const registeredTools = this._extensionRunner.getAllRegisteredTools();
@@ -3724,7 +3720,19 @@ export class AgentSession {
 				definition,
 				sourceInfo: createSyntheticSourceInfo(`<sdk:${definition.name}>`, { source: "sdk" }),
 			})),
-		].filter((tool) => this._isAllowedTool(tool.definition.name));
+		].filter(({ definition, sourceInfo }) => {
+			if (!this._isAllowedTool(definition.name)) return false;
+			if (definition.name !== "browser" || sourceInfo.path !== "builtin:visual-preview") return true;
+			// A screenshot exclusion must survive the merge. Never promote an old allowlist
+			// entry to permission for a tool that can click and submit forms.
+			if (this._excludedTools?.("screenshot_web")) return false;
+			if (allowedTools) return true;
+			const configured = this.settingsManager.getSettings().defaultTools;
+			const modifiers = [...(Array.isArray(configured) ? configured : []), ...this._defaultToolModifiers];
+			return !modifiers
+				.findLast((name) => name === "-screenshot_web" || name === "-browser" || name === "+browser")
+				?.startsWith("-");
+		});
 		const definitionRegistry = new Map<string, ToolDefinitionEntry>(
 			Array.from(this._baseToolDefinitions.entries())
 				.filter(([name]) => this._isAllowedTool(name))
@@ -3779,9 +3787,7 @@ export class AgentSession {
 		}
 		this._toolRegistry = toolRegistry;
 
-		const nextActiveToolNames = (
-			options?.activeToolNames ? [...options.activeToolNames] : [...previousActiveToolNames]
-		).filter((name) => this._isAllowedTool(name));
+		const nextActiveToolNames = activeToolNames.filter((name) => this._isAllowedTool(name));
 
 		if (allowedTools) {
 			for (const toolName of this._toolRegistry.keys()) {
@@ -3791,14 +3797,12 @@ export class AgentSession {
 					nextActiveToolNames.push(toolName);
 				}
 			}
-		} else if (options?.includeAllExtensionTools) {
-			for (const tool of wrappedExtensionTools) {
-				if (this._isActivatedOnRegistration(tool.name)) nextActiveToolNames.push(tool.name);
-			}
-		} else if (!options?.activeToolNames) {
-			for (const toolName of this._toolRegistry.keys()) {
-				if (!previousActivatedOnRegistration.has(toolName) && this._isActivatedOnRegistration(toolName)) {
-					nextActiveToolNames.push(toolName);
+		} else {
+			// Reload re-registers existing extensions. Only newly active registrations should
+			// supplement the loadout, so a tool deactivated on this branch stays inactive.
+			for (const { name } of wrappedExtensionTools) {
+				if (!previousActivatedOnRegistration.has(name) && this._isActivatedOnRegistration(name)) {
+					nextActiveToolNames.push(name);
 				}
 			}
 		}
@@ -3819,11 +3823,7 @@ export class AgentSession {
 		return this._isDeclarable(name) && this._toolDefinitions.get(name)?.definition.defaultActive !== false;
 	}
 
-	private _buildRuntime(options: {
-		activeToolNames?: string[];
-		flagValues?: Map<string, boolean | string>;
-		includeAllExtensionTools?: boolean;
-	}): void {
+	private _buildRuntime(options: { activeToolNames?: string[]; flagValues?: Map<string, boolean | string> }): void {
 		const autoResizeImages = this.settingsManager.getImageAutoResize();
 		const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
 		const shellPath = this.settingsManager.getShellPath();
@@ -3866,11 +3866,7 @@ export class AgentSession {
 		const defaultActiveToolNames = this._baseToolsOverride
 			? Object.keys(this._baseToolsOverride)
 			: [...DEFAULT_TOOL_NAMES];
-		const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
-		this._refreshToolRegistry({
-			activeToolNames: baseActiveToolNames,
-			includeAllExtensionTools: options.includeAllExtensionTools,
-		});
+		this._refreshToolRegistry(options.activeToolNames ?? defaultActiveToolNames);
 	}
 
 	async reload(options?: { beforeSessionStart?: () => void | Promise<void> }): Promise<void> {
@@ -3906,7 +3902,6 @@ export class AgentSession {
 		this._buildRuntime({
 			activeToolNames: [...this.getActiveToolNames(), ...addedDefaultTools],
 			flagValues: previousFlagValues,
-			includeAllExtensionTools: true,
 		});
 
 		if (this._extensionsBound) {

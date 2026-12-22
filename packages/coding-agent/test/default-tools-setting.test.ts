@@ -9,6 +9,7 @@ import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
 import { type CreateAgentSessionOptions, createAgentSession, type InlineExtension } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
+import visualPreview from "../src/extensions/visual-preview/index.ts";
 
 type ToolOptions = Pick<CreateAgentSessionOptions, "tools" | "excludeTools" | "noTools" | "customTools">;
 
@@ -345,13 +346,17 @@ describe("defaultTools setting", () => {
 			return sessionManager;
 		}
 
-		async function resume(sessionManager: SessionManager, options: ToolOptions = {}) {
+		async function resume(
+			sessionManager: SessionManager,
+			options: ToolOptions = {},
+			extensionFactories: InlineExtension[] = [extensionTools],
+		) {
 			const settingsManager = SettingsManager.inMemory();
 			const resourceLoader = new DefaultResourceLoader({
 				cwd: tempDir,
 				agentDir,
 				settingsManager,
-				extensionFactories: [extensionTools],
+				extensionFactories,
 			});
 			await resourceLoader.reload();
 			return (
@@ -371,6 +376,19 @@ describe("defaultTools setting", () => {
 			const session = await resume(createChangedSession());
 			expect(session.getActiveToolNames().sort()).toEqual(["grep", "inactive_tool", "read"]);
 			session.dispose();
+		});
+
+		it("keeps the browser unavailable after reload when a legacy session removed screenshots", async () => {
+			const manager = createRecordedSession(["read", "screenshot_web"]);
+			recordLoadoutChange(manager, [], ["screenshot_web"]);
+			const session = await resume(manager, {}, [{ name: "visual-preview", factory: visualPreview, builtin: true }]);
+			try {
+				expect(session.getActiveToolNames()).toEqual(["read", "preview_pdf"]);
+				await session.reload();
+				expect(session.getCallableToolNames()).toEqual(["read", "preview_pdf"]);
+			} finally {
+				session.dispose();
+			}
 		});
 
 		// #11062

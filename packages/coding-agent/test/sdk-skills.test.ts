@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createExtensionRuntime } from "../src/core/extensions/loader.ts";
-import type { ResourceLoader } from "../src/core/resource-loader.ts";
+import { DefaultResourceLoader, type ResourceLoader } from "../src/core/resource-loader.ts";
 import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
+import visualPreview from "../src/extensions/visual-preview/index.ts";
+import { createHarness } from "./suite/harness.ts";
 
 describe("createAgentSession skills option", () => {
 	let tempDir: string;
@@ -48,6 +50,32 @@ This is a test skill.
 		// Skills should be discovered and exposed on the session
 		expect(session.resourceLoader.getSkills().skills.length).toBeGreaterThan(0);
 		expect(session.resourceLoader.getSkills().skills.some((s) => s.name === "test-skill")).toBe(true);
+	});
+
+	it.each([false, true])("loads bundled skills as fallbacks unless disabled (noSkills=%s)", async (noSkills) => {
+		writeFileSync(
+			join(tempDir, "skills", "web-testing.md"),
+			"---\nname: web-testing\ndescription: Local workflow\n---\n",
+		);
+		const resourceLoader = new DefaultResourceLoader({
+			cwd: tempDir,
+			agentDir: tempDir,
+			noSkills,
+			extensionFactories: [{ name: "visual-preview", builtin: true, factory: visualPreview }],
+		});
+		await resourceLoader.reload();
+		const harness = await createHarness({ resourceLoader });
+		try {
+			await harness.session.bindExtensions({});
+			const { skills, diagnostics } = resourceLoader.getSkills();
+			expect(diagnostics).toEqual([]);
+			expect(skills.find((skill) => skill.name === "web-testing")?.description).toBe(
+				noSkills ? undefined : "Local workflow",
+			);
+			expect(harness.session.systemPrompt.includes("<name>pdf-review</name>")).toBe(!noSkills);
+		} finally {
+			harness.cleanup();
+		}
 	});
 
 	it("should have empty skills when resource loader returns none (--no-skills)", async () => {

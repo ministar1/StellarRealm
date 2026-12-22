@@ -1,8 +1,10 @@
+import { join } from "node:path";
 import { Type } from "typebox";
+import { getDocsPath } from "../../config.ts";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
 import { processImage } from "../../utils/image-process.ts";
-import { registerAutoPreview } from "./auto-preview.ts";
-import { renderPdf, renderWeb } from "./render.ts";
+import { BrowserSession, browserParameters } from "./browser.ts";
+import { renderPdf } from "./render.ts";
 
 const outputSchema = Type.Object({
 	type: Type.Literal("image"),
@@ -12,24 +14,38 @@ const outputSchema = Type.Object({
 });
 
 export default function visualPreview(pi: ExtensionAPI) {
-	async function preview(
-		ctx: ExtensionContext,
-		signal: AbortSignal | undefined,
-		render: (stop: AbortSignal) => Promise<Buffer>,
-	) {
-		if (!ctx.isProjectTrusted()) throw new Error("视觉预览需要在受信任的本地项目中运行。");
-		const images = pi.getSettings().images;
-		if (images?.blockImages || (ctx.model && !ctx.model.input.includes("image"))) {
-			throw new Error("视觉预览需要启用图片输入，并选择支持图片的模型。");
+	const browser = new BrowserSession();
+	pi.on("session_shutdown", () => browser.shutdown());
+	pi.on("resources_discover", (_event, ctx) => {
+		if (!ctx.isProjectTrusted()) return;
+		const active = pi.getActiveTools();
+		const commands = pi.getCommands();
+		const skillPaths: string[] = [];
+		for (const [tool, name] of [
+			["browser", "web-testing"],
+			["preview_pdf", "pdf-review"],
+		]) {
+			if (active.includes(tool) && !commands.some((command) => command.name === `skill:${name}`)) {
+				skillPaths.push(join(getDocsPath(), "skills", name, "SKILL.md"));
+			}
 		}
+		return { skillPaths };
+	});
 
+	function start(ctx: ExtensionContext, signal: AbortSignal | undefined, needsImage: boolean) {
+		if (!ctx.isProjectTrusted()) throw new Error("浏览器和 PDF 预览需要在受信任的本地项目中运行。");
+		if (needsImage && (pi.getSettings().images?.blockImages || (ctx.model && !ctx.model.input.includes("image")))) {
+			throw new Error("截图和 PDF 预览需要启用图片输入，并选择支持图片的模型。");
+		}
 		const deadline = AbortSignal.timeout(30_000);
-		const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-		const bytes = await render(stop);
+		return signal ? AbortSignal.any([signal, deadline]) : deadline;
+	}
+
+	async function imageResult(ctx: ExtensionContext, stop: AbortSignal, bytes: Buffer) {
 		stop.throwIfAborted();
 		// Use the same conversion and model-specific resize profile as the read tool.
 		const result = await processImage(bytes, "image/png", {
-			autoResizeImages: images?.autoResize,
+			autoResizeImages: pi.getSettings().images?.autoResize,
 			resizeOptions: ctx.model?.inputLimits?.images?.resize,
 		});
 		stop.throwIfAborted();
@@ -44,17 +60,22 @@ export default function visualPreview(pi: ExtensionAPI) {
 	}
 
 	pi.registerTool({
-		name: "screenshot_web",
-		label: "网页截图",
-		description: "打开可信的本地开发网页，返回桌面视口截图。可使用 CSS 选择器 ready 等待目标内容可见。",
-		promptSnippet: "Inspect the rendered desktop view of a local development page",
+		name: "browser",
+		label: "本地浏览器",
+		description:
+			"Test a running local site in a 1280×800 Chromium tab. open starts fresh, goto navigates in-place. Navigation and snapshot return a compact accessibility tree. Use ref or selector to inspect or interact. wait waits for visibility. assert retries until expected matches, except noConsoleErrors checks immediately. Failed assertions reject in codemode. console and network show recent events. checkpoint marks a new diagnostic interval. clear also removes recent logs, preserving cumulative error counts. screenshot captures the viewport, element or clip, or a separate page with url. close releases the tab.",
+		promptSnippet: "Interact with and test a local web page, inspect structure or capture a screenshot",
 		promptGuidelines: [
-			"For visual layout or clipping issues, inspect the affected page state. Once a batch of visible changes is ready, check it again. Use a ready selector for asynchronous content.",
+			"Verify affected web behavior in the browser. Refresh snapshot refs after page changes and use screenshots for visual checks.",
 		],
-		parameters: Type.Object({ url: Type.String(), ready: Type.Optional(Type.String()) }),
-		outputSchema,
-		async execute(_id, { url, ready }, signal, _update, ctx) {
-			return preview(ctx, signal, (stop) => renderWeb(url, ready, stop));
+		executionMode: "sequential",
+		parameters: browserParameters,
+		outputSchema: Type.Union([outputSchema, Type.Object({}, { additionalProperties: true })]),
+		async execute(_id, args, signal, _update, ctx) {
+			const stop = start(ctx, signal, args.action === "screenshot");
+			const result = await browser.run(args, ctx.sessionManager.getSessionId(), stop);
+			stop.throwIfAborted();
+			return Buffer.isBuffer(result) ? imageResult(ctx, stop, result) : result;
 		},
 	});
 	pi.registerTool({
@@ -72,8 +93,8 @@ export default function visualPreview(pi: ExtensionAPI) {
 		outputSchema,
 		annotations: { readOnlyHint: true, openWorldHint: false },
 		async execute(_id, { path, page = 1 }, signal, _update, ctx) {
-			return preview(ctx, signal, (stop) => renderPdf(ctx.cwd, path, page, stop));
+			const stop = start(ctx, signal, true);
+			return imageResult(ctx, stop, await renderPdf(ctx.cwd, path, page, stop));
 		},
 	});
-	registerAutoPreview(pi);
 }

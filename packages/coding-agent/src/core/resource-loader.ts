@@ -499,7 +499,12 @@ export class DefaultResourceLoader implements ResourceLoader {
 	}
 
 	extendResources(paths: ResourceExtensionPaths): void {
-		const skillPaths = this.normalizeExtensionPaths(paths.skillPaths ?? []);
+		// --no-skills disables bundled defaults. Keep paths supplied by external extensions.
+		const skillPaths = this.normalizeExtensionPaths(
+			(paths.skillPaths ?? []).filter(
+				({ metadata }) => !this.noSkills || !metadata.source.startsWith(`extension:${BUILTIN_PATH_PREFIX}`),
+			),
+		);
 		const promptPaths = this.normalizeExtensionPaths(paths.promptPaths ?? []);
 		const themePaths = this.normalizeExtensionPaths(paths.themePaths ?? []);
 
