@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { expect, it, vi } from "vitest";
@@ -93,6 +93,59 @@ it.runIf(hasPoppler)(
 		}
 	},
 	30_000,
+);
+
+it.runIf(hasPoppler)(
+	"retries an overview after a rebuild and keeps the last successful view if the file keeps changing",
+	async () => {
+		const harness = await createHarness({ extensionFactories: [visualPreview] });
+		const renderPage = render.renderPdf;
+		const path = "report.pdf";
+		const file = join(harness.tempDir, path);
+		const pdf = samplePdf(2);
+		const rotated = pdf.replace("300 400", "400 300");
+		const replacements = [rotated];
+		const renderer = vi.spyOn(render, "renderPdf").mockImplementation(async (...args) => {
+			const png = await renderPage(...args);
+			const replacement = replacements.shift();
+			if (replacement) {
+				// Change both orientations between thumbnails, as an atomic compiler update would.
+				writeFileSync(`${file}.tmp`, replacement, "ascii");
+				renameSync(`${file}.tmp`, file);
+			}
+			return png;
+		});
+		try {
+			writeFileSync(file, pdf, "ascii");
+			await harness.session.bindExtensions({});
+			harness.setResponses([
+				fauxAssistantMessage(
+					[fauxToolCall("pdf", { action: "overview", path }), fauxToolCall("pdf", { action: "overview" })],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("Reviewed."),
+			]);
+			await harness.session.prompt("Check both pages twice.");
+			const [rebuilt, stable] = harness.session.messages.filter((m) => m.role === "toolResult");
+			expect(dimensions(rebuilt)).toEqual(dimensions(stable));
+
+			replacements.push(pdf, rotated);
+			harness.setResponses([
+				fauxAssistantMessage(
+					[fauxToolCall("pdf", { action: "next", scale: 0.5 }), fauxToolCall("pdf", { action: "info" })],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("Checked."),
+			]);
+			await harness.session.prompt("Turn the page and check the current view.");
+			const [failed, info] = harness.session.messages.filter((m) => m.role === "toolResult").slice(-2);
+			expect(getMessageText(failed)).toContain("持续更新");
+			expect(JSON.parse(getMessageText(info))).toMatchObject({ page: 1, scale: 1 });
+		} finally {
+			renderer.mockRestore();
+			harness.cleanup();
+		}
+	},
 );
 
 it.runIf(hasPoppler)(

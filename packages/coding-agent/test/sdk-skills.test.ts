@@ -78,6 +78,28 @@ This is a test skill.
 		}
 	});
 
+	it("keeps bundled preview skills in sync with tools across loadout changes and reload", async () => {
+		const resourceLoader = new DefaultResourceLoader({
+			cwd: tempDir,
+			agentDir: tempDir,
+			extensionFactories: [{ name: "visual-preview", builtin: true, factory: visualPreview }],
+		});
+		await resourceLoader.reload();
+		const { session, cleanup } = await createHarness({ resourceLoader });
+		try {
+			await session.bindExtensions({});
+			session.setActiveToolsByName(["read", "browser"]);
+			expect(session.systemPrompt).not.toContain("<name>pdf-review</name>");
+			await session.reload();
+			session.setActiveToolsByName(["read", "pdf"]);
+			expect(session.systemPrompt).toContain("<name>pdf-review</name>");
+			expect(session.systemPrompt).not.toContain("<name>web-testing</name>");
+			expect(resourceLoader.getSkills().skills.map((skill) => skill.name)).toEqual(["test-skill", "pdf-review"]);
+		} finally {
+			cleanup();
+		}
+	});
+
 	it("should have empty skills when resource loader returns none (--no-skills)", async () => {
 		const resourceLoader: ResourceLoader = {
 			getExtensions: () => ({ extensions: [], errors: [], runtime: createExtensionRuntime() }),

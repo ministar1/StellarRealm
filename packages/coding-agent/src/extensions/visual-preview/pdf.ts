@@ -56,6 +56,8 @@ export const pdfParameters = Type.Object(
 
 type Input = Static<typeof pdfParameters>;
 type PageInfo = Awaited<ReturnType<typeof pdfPageInfo>>;
+type PdfSource = Awaited<ReturnType<typeof resolvePdfFile>>;
+type ImageResult = (png: Buffer, note: string, view: Record<string, JsonValue>) => Promise<AgentToolResult>;
 const PAGE_CACHE_LIMIT = 32;
 
 export function pdfNeedsImage(action: Input["action"]): boolean {
@@ -92,11 +94,9 @@ function textResult(data: Record<string, JsonValue>, text = JSON.stringify(data)
 	return { content: [{ type: "text", text }], structuredContent: data, details: {} };
 }
 
-interface DocumentView {
+interface DocumentView extends PdfSource {
 	sessionId: string;
 	input: string;
-	file: string;
-	version: string;
 	pages: Map<number, PageInfo>;
 	page: number;
 	scale: number;
@@ -116,7 +116,7 @@ export class PdfSession {
 		cwd: string,
 		sessionId: string,
 		signal: AbortSignal,
-		image: (png: Buffer, note: string, view: Record<string, JsonValue>) => Promise<AgentToolResult>,
+		image: ImageResult,
 	): Promise<AgentToolResult> {
 		validate(args);
 		const { action, path } = args;
@@ -125,12 +125,30 @@ export class PdfSession {
 
 		const input = path ?? this.current?.input;
 		if (!input) throw new Error("尚未选择 PDF，请先提供 path。");
-		// Resolve the original path on every call, including cache hits and symlink changes.
-		const { file, version } = await resolvePdfFile(cwd, input);
+		let source = await resolvePdfFile(cwd, input);
+		for (let attempt = 0; attempt < 2; attempt++) {
+			signal.throwIfAborted();
+			// Poppler reopens the file for each page. A rebuild may mix versions or fail mid-read.
+			const read = await this.readView(args, source, signal, image).catch((error: unknown) => ({ error }));
+			signal.throwIfAborted();
+			const latest = await resolvePdfFile(cwd, input);
+			signal.throwIfAborted();
+			if (latest.file === source.file && latest.version === source.version) {
+				if ("error" in read) throw read.error;
+				this.current = { sessionId, input, ...source, ...read.view };
+				return read.result;
+			}
+			source = latest;
+		}
+		throw new Error("读取期间 PDF 持续更新，请等待文件生成完成后重试。");
+	}
+
+	private async readView(args: Input, { file, version }: PdfSource, signal: AbortSignal, image: ImageResult) {
+		const { action } = args;
 		const document = this.current?.file === file ? this.current : undefined;
 		const current = action === "open" ? undefined : document;
 		const unchanged = document?.version === version;
-		const pages = unchanged ? document.pages : new Map<number, PageInfo>();
+		const pages = new Map(unchanged ? document.pages : undefined);
 		async function readPage(n: number): Promise<PageInfo> {
 			const cached = pages.get(n);
 			if (cached) return cached;
@@ -196,8 +214,6 @@ export class PdfSession {
 				result = await image(png, note, view);
 			}
 		}
-		signal.throwIfAborted();
-		this.current = { sessionId, input, file, version, pages, page, scale, clip: clip && { ...clip } };
-		return result;
+		return { result, view: { pages, page, scale, clip: clip && { ...clip } } };
 	}
 }

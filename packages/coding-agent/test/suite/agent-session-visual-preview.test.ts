@@ -50,8 +50,9 @@ it.runIf(process.env.STELLAR_CHROMIUM_PATH || existsSync(testBrowser))(
 		const server = createServer((_request, response) => {
 			response.setHeader("Content-Type", "text/html");
 			response.end(`<input type="password" value="private-fixture"><input id="name">
-			<button onclick="document.querySelector('output').innerText = document.querySelector('#name').value; console.error('fixture')">Show</button>
-			<output></output>`);
+			<button onclick="document.querySelector('output').innerText = document.querySelector('#name').value;
+				setTimeout(() => document.querySelector('span').remove(), 300); console.error('fixture')">Show</button>
+			<span class="status">Pending</span><output class="status"></output>`);
 		});
 		try {
 			vi.stubEnv("STELLAR_CHROMIUM_PATH", testBrowser);
@@ -75,8 +76,8 @@ it.runIf(process.env.STELLAR_CHROMIUM_PATH || existsSync(testBrowser))(
 					[
 						fauxToolCall("browser", { action: "fill", selector: "#name", value: "Ada" }),
 						fauxToolCall("browser", { action: "click", ref }),
+						fauxToolCall("browser", { action: "assert", selector: ".status", check: "text", expected: "Ada" }),
 						fauxToolCall("browser", { action: "screenshot", selector: "output" }),
-						fauxToolCall("browser", { action: "assert", selector: "output", check: "text", expected: "Ada" }),
 						fauxToolCall("browser", {
 							action: "assert",
 							selector: "output",
@@ -84,6 +85,7 @@ it.runIf(process.env.STELLAR_CHROMIUM_PATH || existsSync(testBrowser))(
 							expected: "Grace",
 							timeoutMs: 100,
 						}),
+						fauxToolCall("browser", { action: "assert", selector: "input", check: "visible", timeoutMs: 100 }),
 						fauxToolCall("browser", { action: "checkpoint" }),
 						fauxToolCall("browser", { action: "reload" }),
 						fauxToolCall("browser", { action: "assert", check: "noConsoleErrors", scope: "navigation" }),
@@ -98,11 +100,17 @@ it.runIf(process.env.STELLAR_CHROMIUM_PATH || existsSync(testBrowser))(
 			]);
 			await harness.session.prompt("Test the form.");
 			const results = harness.session.messages.filter((m) => m.role === "toolResult");
-			expect(results.filter((m) => m.isError)).toEqual([results[5]]);
-			expect(results.filter((m) => m.content.some((block) => block.type === "image"))).toEqual([results[3]]);
+			expect(results.filter((m) => m.isError)).toEqual([results[5], results[6]]);
+			expect(results.filter((m) => m.content.some((block) => block.type === "image"))).toEqual([results[4]]);
 			expect(JSON.parse(getMessageText(results[5]))).toMatchObject({
 				selector: "output",
 				actual: "Ada",
+				passed: false,
+			});
+			expect(JSON.parse(getMessageText(results[6]))).toMatchObject({
+				selector: "input",
+				count: 2,
+				actual: null,
 				passed: false,
 			});
 			expect(JSON.parse(getMessageText(results.at(-2)))).toMatchObject({ errors: 1, messages: [] });

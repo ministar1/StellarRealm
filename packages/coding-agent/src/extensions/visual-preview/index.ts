@@ -5,6 +5,7 @@ import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types
 import { processImage } from "../../utils/image-process.ts";
 import { BrowserSession, browserParameters } from "./browser.ts";
 import { PdfSession, pdfNeedsImage, pdfParameters } from "./pdf.ts";
+import { previewSkillTools } from "./skills.ts";
 
 const outputSchema = Type.Object({
 	type: Type.Literal("image"),
@@ -22,14 +23,12 @@ export default function visualPreview(pi: ExtensionAPI) {
 	});
 	pi.on("resources_discover", (_event, ctx) => {
 		if (!ctx.isProjectTrusted()) return;
-		const active = pi.getActiveTools();
+		// Discovery runs only at startup and reload. Select active skills when building each prompt.
+		const registered = new Set(pi.getAllTools().map((tool) => tool.name));
 		const commands = pi.getCommands();
 		const skillPaths: string[] = [];
-		for (const [tool, name] of [
-			["browser", "web-testing"],
-			["pdf", "pdf-review"],
-		]) {
-			if (active.includes(tool) && !commands.some((command) => command.name === `skill:${name}`)) {
+		for (const [name, tool] of previewSkillTools) {
+			if (registered.has(tool) && !commands.some((command) => command.name === `skill:${name}`)) {
 				skillPaths.push(join(getDocsPath(), "skills", name, "SKILL.md"));
 			}
 		}

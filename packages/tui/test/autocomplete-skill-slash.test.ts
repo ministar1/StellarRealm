@@ -32,6 +32,16 @@ describe("CombinedAutocompleteProvider slash-command filter", () => {
 		assert.ok(items.includes("model"));
 	});
 
+	it("reflects skill changes without replacing the autocomplete provider", async () => {
+		let active = commands;
+		const provider = new CombinedAutocompleteProvider(() => active, process.cwd());
+		const line = "/skill:idea";
+		const suggest = () => provider.getSuggestions([line], 0, line.length, { signal: new AbortController().signal });
+		assert.equal((await suggest())?.items[0].value, "skill:research-idea");
+		active = commands.filter((command) => !command.name.startsWith("skill:"));
+		assert.equal(await suggest(), null);
+	});
+
 	it("completes commands after leading whitespace and preserves it", async () => {
 		const provider = new CombinedAutocompleteProvider([{ name: "model" }], process.cwd());
 		for (const [line, expected] of [

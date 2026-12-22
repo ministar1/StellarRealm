@@ -30,6 +30,9 @@
 
 ### Fixed
 
+- PDF reads retry once if the document changes mid-read, so a thumbnail overview cannot silently mix pages from successive builds.
+- Single-element browser assertions now wait for overlapping elements to resolve during transitions and report the match count on timeout.
+- The system prompt and skill commands now follow changes to the active browser and PDF tools without a reload.
 - Failed browser assertions keep the last observed value and reject in codemode scripts. Reloading a resumed session respects previously disabled browser tools.
 - Fixed package resource overrides on Windows. The configuration selector recognizes existing entries with either path separator and writes new package patterns with forward slashes.
 - After you delete the active project, the web chat shows “当前无工作目录” and clears the old project name from the browser tab.

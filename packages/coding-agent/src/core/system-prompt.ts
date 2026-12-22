@@ -4,6 +4,7 @@
 
 import { getSystemMessageText } from "@earendil-works/pi-ai";
 import { getDocsPath, getExamplesPath, getReadmePath } from "../config.ts";
+import { filterPreviewSkills } from "../extensions/visual-preview/skills.ts";
 import { DEFAULT_TOOL_NAMES } from "./settings-manager.ts";
 import { formatSkillsForPrompt, type Skill } from "./skills.ts";
 
@@ -176,7 +177,8 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		readers.find((tool) => declaredTools.includes(tool)) ??
 		(readers.some((tool) => selectedTools.includes(tool)) ? "indirect" : undefined);
 	if (skillFileReadTool && skills.length > 0) {
-		const skillsPrompt = formatSkillsForPrompt(skills, skillFileReadTool).trim();
+		const activeSkills = filterPreviewSkills(skills, () => selectedTools);
+		const skillsPrompt = formatSkillsForPrompt(activeSkills, skillFileReadTool).trim();
 		if (skillsPrompt) promptSections.skills = skillsPrompt;
 	}
 	promptSections.cwd = cwd.replace(/\\/g, "/");

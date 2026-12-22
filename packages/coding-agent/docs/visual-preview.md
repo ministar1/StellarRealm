@@ -2,7 +2,7 @@
 
 在受信任的本地项目里，直接告诉 `sr` 要验证的页面和行为，例如“打开 http://127.0.0.1:5173 ，添加一条待办，确认列表多了一条，再看看按钮有没有被遮住”。请先确保开发服务已经运行。模型可以通过 `browser` 连续操作同一页面。只有网页截图和 PDF 图像需要支持并启用图片输入。纯文本模型也可以查询 PDF 页数、尺寸和提取文字。
 
-内置的 [web-testing](skills/web-testing/SKILL.md) 和 [pdf-review](skills/pdf-review/SKILL.md) 提供验证步骤。模型可按任务读取，也可以用 `/skill:web-testing` 或 `/skill:pdf-review` 加上任务说明显式调用。使用 `--no-skills` 可以关闭自动发现，预览工具仍可直接使用。
+内置的 [web-testing](skills/web-testing/SKILL.md) 和 [pdf-review](skills/pdf-review/SKILL.md) 提供验证步骤。模型可按任务读取，也可以用 `/skill:web-testing` 或 `/skill:pdf-review` 加上任务说明显式调用。会话中开关工具后，下一次模型请求和命令补全会同步显示或隐藏对应的内置 Skill，无需 `/reload`。用户或项目提供的同名 Skill 不受影响。使用 `--no-skills` 可以关闭自动发现，预览工具仍可直接使用。
 
 ## 测试本地网页
 
@@ -35,6 +35,8 @@
 | `close` | 释放当前浏览器。空闲 5 分钟、会话退出或扩展重载时也会释放。 |
 
 `assert` 的 `check` 可检查元素的 `visible`、`hidden`、`enabled`、`checked`（默认期望为真）、`text`、`value`（期望字符串）和 `count`（期望非负整数）。页面级检查包括 `url`、`title`（完整字符串）和 `noConsoleErrors`。断言不符时返回失败状态、期望值和最后读到的实际值。在 `codemode` 中按顺序 `await tools.browser(...)`，断言失败会抛出带 JSON 结果的错误，未捕获时脚本停止。
+
+单元素断言遇到多个匹配项时，会等待页面过渡结束后再检查。若超时仍匹配多个元素，结果包含定位参数、匹配数量 `count` 和 `actual: null`。要检查一组元素的数量，请使用 `check: "count"`。点击、填写等操作仍要求目标唯一。
 
 `console`、`network` 和 `noConsoleErrors` 共用 `scope`。默认 `session` 从 `open` 开始累计，`navigation` 只看最近一次主页面导航以来的记录，`checkpoint` 只看检查点之后的记录。`noConsoleErrors` 立即检查已有错误。异步操作后先等待结果出现再检查。复测时可以在操作前设置检查点，避免修复前的错误干扰本次判断。
 
@@ -70,7 +72,9 @@
 
 在 `codemode` 中，除 `close` 外的成功调用都返回 `page`、`pageCount`、`scale`、`clip` 和页面尺寸。没有选区时 `clip` 为 `null`。`overview` 还返回实际生成的缩略图数量 `count`。
 
-工具每次都检查项目路径和文件版本，只缓存当前文档最多 32 页的元数据。文件重新生成后，会重新查询页面信息并清除旧选区。如果原位置超过新页数，省略 `page` 时会将位置调至新的末页。显式指定越界页码仍会报错。
+工具在读取前后核对项目路径和文件版本，只缓存当前文档最多 32 页的元数据。如果后台编译在读取途中更新了文件，工具会丢弃本次结果并完整重试一次。重试期间文件再次变化时，工具会报错并保留上次成功的阅读位置。
+
+文件重新生成后，工具会重新查询页面信息并清除旧选区。如果原位置超过新页数，省略 `page` 时会将位置调至新的末页。显式指定越界页码仍会报错。
 
 整页图受模型图片尺寸限制，检查小字时优先用 `crop`。先用 `info` 获取 `baseWidth` 和 `baseHeight`，按此尺寸选取区域。单次渲染区域最多 16,777,216 像素，若局部放大后要翻页，可同时传入较小的 `scale`。
 

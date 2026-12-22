@@ -4,6 +4,7 @@
 
 ### Added
 
+- `CombinedAutocompleteProvider` accepts a function that supplies the current slash commands when suggestions are requested.
 - Terminal adapters can receive the rendered lines and cursor position for both TUI modes through the optional `present` hook.
 
 ### Fixed

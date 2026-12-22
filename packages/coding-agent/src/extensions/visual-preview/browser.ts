@@ -233,6 +233,8 @@ async function assertPage(page: Page, log: Diagnostics, args: Input, signal: Abo
 		count = await target.count();
 		if (check === "count") return count;
 		if (count === 0) return check === "hidden" ? true : check === "visible" ? false : null;
+		// A transition may briefly leave both the outgoing and incoming elements in the DOM.
+		if (count > 1) return null;
 		const options = () => ({ timeout: Math.max(1, end - Date.now()) });
 		switch (check) {
 			case "visible":
@@ -258,9 +260,13 @@ async function assertPage(page: Page, log: Diagnostics, args: Input, signal: Abo
 		try {
 			actual = await read();
 		} catch (error) {
+			if (!(error instanceof Error)) throw error;
 			// A late poll may hit Playwright's deadline. Keep the last completed observation.
-			if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
-			break;
+			if (error.name === "TimeoutError") break;
+			// The locator can also become ambiguous between count() and the strict read.
+			if (!target || !/^locator\.\w+: Error: strict mode violation:/.test(error.message)) throw error;
+			count = await target.count();
+			actual = null;
 		}
 		const remaining = end - Date.now();
 		if (actual === expected || check === "noConsoleErrors" || remaining <= 0) break;
