@@ -1522,6 +1522,17 @@ dialog:not([open]) {
 	padding: var(--x);
 	overflow: auto;
 }
+.settings-project {
+	display: grid;
+	gap: var(--s1);
+	padding-bottom: var(--s3);
+	border-bottom: 1px solid var(--line);
+	font-size: var(--fs-sm);
+	overflow-wrap: anywhere;
+}
+.settings-project .muted {
+	font: var(--fs-code)/1.5 var(--mono);
+}
 .setting-option {
 	display: flex;
 	align-items: center;

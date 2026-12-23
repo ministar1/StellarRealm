@@ -119,6 +119,12 @@ export const messages: Readonly<Record<string, string>> = {
 		"将大图缩小至最大 2000 × 2000 像素，以便模型处理",
 	"Block images": "屏蔽图片",
 	"Prevent images from being sent to LLM providers": "阻止向大模型服务商发送图片",
+	"Browser plugin": "本地浏览器（browser）",
+	"Test local pages and take screenshots in this project (requires trust)":
+		"在受信任的项目中操作本地网页、验证交互并截图",
+	"PDF plugin": "PDF 阅读器（pdf）",
+	"Read PDF text and inspect pages in this project (requires trust)":
+		"在受信任的项目中提取 PDF 文字、查看页面和局部细节",
 	"Skill commands": "skill 命令",
 	"Register skills as /skill:name commands": "将已加载的 skill 加入 /skill:name 命令补全",
 	"Show hardware cursor": "显示硬件光标",

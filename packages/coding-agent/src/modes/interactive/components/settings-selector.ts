@@ -22,6 +22,7 @@ import {
 	type FullscreenExitOutput,
 	type MermaidRenderingMode,
 	type NoticeSettings,
+	type PluginSettings,
 	type QuietStartup,
 	type SessionShareDestination,
 	type TuiMode,
@@ -86,6 +87,7 @@ export interface SettingsConfig {
 	imageWidthCells: number;
 	autoResizeImages: boolean;
 	blockImages: boolean;
+	plugins?: PluginSettings;
 	enableSkillCommands: boolean;
 	steeringMode: "all" | "one-at-a-time";
 	followUpMode: "all" | "one-at-a-time";
@@ -127,6 +129,7 @@ export interface SettingsCallbacks {
 	onImageWidthCellsChange: (width: number) => void;
 	onAutoResizeImagesChange: (enabled: boolean) => void;
 	onBlockImagesChange: (blocked: boolean) => void;
+	onPluginChange?: (name: keyof PluginSettings, enabled: boolean) => void;
 	onEnableSkillCommandsChange: (enabled: boolean) => void;
 	onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
 	onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
@@ -885,6 +888,28 @@ export class SettingsSelectorComponent extends Container {
 			values: ["true", "false"],
 		});
 
+		// SDK consumers can keep using the settings selector without plugin management.
+		if (callbacks.onPluginChange) {
+			items.splice(
+				blockImagesIndex + 1,
+				0,
+				{
+					id: "plugin-browser",
+					label: uiText("Browser plugin"),
+					description: uiText("Test local pages and take screenshots in this project (requires trust)"),
+					currentValue: String(config.plugins?.browser ?? SETTINGS_DEFAULTS.plugins.browser),
+					values: ["true", "false"],
+				},
+				{
+					id: "plugin-pdf",
+					label: uiText("PDF plugin"),
+					description: uiText("Read PDF text and inspect pages in this project (requires trust)"),
+					currentValue: String(config.plugins?.pdf ?? SETTINGS_DEFAULTS.plugins.pdf),
+					values: ["true", "false"],
+				},
+			);
+		}
+
 		// Hardware cursor toggle (insert after skill-commands)
 		const skillCommandsIndex = items.findIndex((item) => item.id === "skill-commands");
 		items.splice(skillCommandsIndex + 1, 0, {
@@ -968,6 +993,10 @@ export class SettingsSelectorComponent extends Container {
 						break;
 					case "block-images":
 						callbacks.onBlockImagesChange(newValue === "true");
+						break;
+					case "plugin-browser":
+					case "plugin-pdf":
+						callbacks.onPluginChange?.(id === "plugin-browser" ? "browser" : "pdf", newValue === "true");
 						break;
 					case "skill-commands":
 						callbacks.onEnableSkillCommandsChange(newValue === "true");

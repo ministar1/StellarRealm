@@ -174,6 +174,20 @@ describe("SettingsManager", () => {
 		});
 	});
 
+	it("keeps plugin choices separate for same-named projects across saves and reloads", async () => {
+		const other = join(testDir, "other", "project");
+		mkdirSync(other, { recursive: true });
+		const first = SettingsManager.create(projectDir, agentDir);
+		const second = SettingsManager.create(other, agentDir);
+		first.setProjectPlugin(projectDir, "browser", false);
+		second.setProjectPlugin(other, "pdf", true);
+		await Promise.all([first.flush(), second.flush()]);
+
+		const reopened = SettingsManager.create(projectDir, agentDir);
+		expect(reopened.getProjectPlugins(projectDir)).toEqual({ browser: false });
+		expect(reopened.getProjectPlugins(other)).toEqual({ pdf: true });
+	});
+
 	describe("notices", () => {
 		it("fills in defaults for unset notices", () => {
 			const manager = SettingsManager.inMemory({ notices: { cacheMisses: true } });

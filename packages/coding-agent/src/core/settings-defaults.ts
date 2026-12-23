@@ -30,6 +30,10 @@ export const SETTINGS_DEFAULTS = {
 	collapseChangelog: false,
 	enableAnalytics: false,
 	enableSkillCommands: true,
+	plugins: {
+		browser: true,
+		pdf: false,
+	},
 	terminal: {
 		showImages: true,
 		imageWidthCells: 60,

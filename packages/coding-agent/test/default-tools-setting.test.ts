@@ -379,16 +379,16 @@ describe("defaultTools setting", () => {
 		});
 
 		it.each([
-			{ removed: "screenshot_web", remaining: "pdf" },
-			{ removed: "preview_pdf", remaining: "browser" },
+			{ removed: "screenshot_web", remaining: ["read"] },
+			{ removed: "preview_pdf", remaining: ["read", "browser"] },
 		])("preserves a legacy session's removal of $removed across reload", async ({ removed, remaining }) => {
 			const manager = createRecordedSession(["read", "screenshot_web", "preview_pdf"]);
 			recordLoadoutChange(manager, [], [removed]);
 			const session = await resume(manager, {}, [{ name: "visual-preview", factory: visualPreview, builtin: true }]);
 			try {
-				expect(session.getActiveToolNames()).toEqual(["read", remaining]);
+				expect(session.getActiveToolNames()).toEqual(remaining);
 				await session.reload();
-				expect(session.getCallableToolNames()).toEqual(["read", remaining]);
+				expect(session.getCallableToolNames()).toEqual(remaining);
 			} finally {
 				session.dispose();
 			}

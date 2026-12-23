@@ -18,6 +18,7 @@ import type {
 	MermaidRenderingMode,
 	NoticeSettings,
 	PackageSource,
+	PluginSettings,
 	QuietStartup,
 	SessionShareDestination,
 	Settings,
@@ -41,6 +42,7 @@ export type {
 	MermaidRenderingMode,
 	NoticeSettings,
 	PackageSource,
+	PluginSettings,
 	ProviderRetrySettings,
 	QuietStartup,
 	RetrySettings,
@@ -724,6 +726,28 @@ export class SettingsManager {
 	getProjectName(cwd: string): string {
 		const alias = this.globalSettings.projectNames?.[getPathComparisonKey(cwd)];
 		return (typeof alias === "string" && alias.trim()) || basename(cwd) || cwd;
+	}
+
+	/** Like project names, these choices belong to the user and are keyed by the session's cwd. */
+	getProjectPlugins(cwd: string): PluginSettings {
+		const saved = this.globalSettings.projectPlugins?.[getPathComparisonKey(cwd)];
+		const plugins: PluginSettings = {};
+		if (typeof saved?.browser === "boolean") plugins.browser = saved.browser;
+		if (typeof saved?.pdf === "boolean") plugins.pdf = saved.pdf;
+		return plugins;
+	}
+
+	setProjectPlugin(cwd: string, name: keyof PluginSettings, enabled: boolean, options?: { persist?: boolean }): void {
+		const key = getPathComparisonKey(cwd);
+		const plugins = { ...this.getProjectPlugins(cwd), [name]: enabled };
+		this.globalSettings.projectPlugins = { ...this.globalSettings.projectPlugins, [key]: plugins };
+		if (options?.persist === false) {
+			// Another session in this project already saved the change.
+			this.settings.projectPlugins = { ...this.settings.projectPlugins, [key]: plugins };
+			return;
+		}
+		this.markModified("projectPlugins", key);
+		this.save();
 	}
 
 	rememberWebProject(cwd: string): void {

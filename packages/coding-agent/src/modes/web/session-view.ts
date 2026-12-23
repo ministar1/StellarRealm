@@ -3,7 +3,7 @@ import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { type Component, Container, SelectList, SettingsList } from "@earendil-works/pi-tui";
 import type { ReplacedSessionContext } from "../../core/extensions/index.ts";
 import type { SessionManager } from "../../core/session-manager.ts";
-import type { SettingsManager } from "../../core/settings-manager.ts";
+import type { PluginSettings, SettingsManager } from "../../core/settings-manager.ts";
 import { ExtensionSelectorComponent } from "../interactive/components/extension-selector.ts";
 import { ModelSelectorComponent } from "../interactive/components/model-selector.ts";
 import { SessionSelectorComponent } from "../interactive/components/session-selector.ts";
@@ -275,6 +275,7 @@ export interface WebSessionRow {
 export interface WebSessionView {
 	manager(): SessionManager;
 	settings(): SettingsManager;
+	syncProjectPlugin(name: keyof PluginSettings, enabled: boolean): void;
 	context(): ReplacedSessionContext;
 	pendingText(): string;
 	row(): WebSessionRow | undefined;

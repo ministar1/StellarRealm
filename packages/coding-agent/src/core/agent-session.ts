@@ -135,10 +135,12 @@ import {
 	SessionManager,
 	type SessionProjection,
 } from "./session-manager.ts";
+import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
 import {
 	applyToolModifiers,
 	type CacheWarmingMode,
 	DEFAULT_TOOL_NAMES,
+	type PluginSettings,
 	type SettingsManager,
 } from "./settings-manager.ts";
 import type { SlashCommandInfo } from "./slash-commands.ts";
@@ -890,6 +892,25 @@ export class AgentSession {
 		return { ...context, messages: this.sessionManager.buildSessionProjection().messages };
 	}
 
+	/**
+	 * Providers supporting incremental updates replay old declarations and prompt sections.
+	 * Fold them for the request if a disabled plugin was previously present, without editing history.
+	 */
+	private _projectPluginChanges(messages: AgentMessage[]): AgentMessage[] {
+		const stale = messages.some(
+			(message) =>
+				message.role === "system" &&
+				message.toolsAdded?.some(
+					({ name }) =>
+						(name === "browser" || name === "pdf" || name === "screenshot_web" || name === "preview_pdf") &&
+						!this._toolRegistry.has(name),
+				),
+		);
+		if (!stale) return messages;
+		const head = getCurrentSystemMessage(messages);
+		return head ? [head, ...messages.filter((message) => message.role !== "system")] : messages;
+	}
+
 	private _installAgentRequestProjection(): void {
 		const previousPrepareRequest = this.agent.prepareRequest;
 		this.agent.prepareRequest = async (request, signal) => {
@@ -899,7 +920,7 @@ export class AgentSession {
 				const projection = this.sessionManager.buildSessionProjection();
 				const canonicalContext = {
 					...request.context,
-					messages: projection.messages,
+					messages: this._projectPluginChanges(projection.messages),
 					// Messages declare the provider-visible loadout; context.tools keeps executable implementations.
 					tools: this.agent.state.tools.slice(),
 				};
@@ -1568,6 +1589,13 @@ export class AgentSession {
 		this._cacheWarmer?.onModeChanged();
 	}
 
+	/** Rebuild the tools and prompt in place, preserving unrelated tools and the conversation. */
+	setProjectPlugin(name: keyof PluginSettings, enabled: boolean, options?: { persist?: boolean }): void {
+		this.settingsManager.setProjectPlugin(this._cwd, name, enabled, options);
+		this._cacheWarmer?.cancel();
+		this._refreshToolRegistry();
+	}
+
 	/** Current model (may be undefined if not yet selected) */
 	get model(): Model<any> | undefined {
 		return this.agent.state.model;
@@ -1979,6 +2007,17 @@ export class AgentSession {
 			this._toolDefinitions.get("browser")?.sourceInfo.path === "builtin:visual-preview"
 		) {
 			mentioned.add("browser");
+		}
+		// An explicit project plugin opt-in also applies to sessions saved while that plugin was off.
+		const plugins = this.settingsManager.getProjectPlugins(this._cwd);
+		for (const name of ["browser", "pdf"] as const) {
+			if (
+				plugins[name] &&
+				!recorded.includes(name) &&
+				this._toolDefinitions.get(name)?.sourceInfo.path === "builtin:visual-preview"
+			) {
+				mentioned.delete(name);
+			}
 		}
 		// Extension tools the branch never mentioned were registered after it recorded its loadout, so
 		// they are activated like newly registered tools. Built-in tools follow `defaultTools` instead.
@@ -3740,19 +3779,21 @@ export class AgentSession {
 			// Preserve exclusions for both renames. Only PDF kept the same permissions:
 			// an old screenshot allowlist entry must never grant browser interaction.
 			const legacy = name === "pdf" ? "preview_pdf" : "screenshot_web";
-			if (this._excludedTools?.(name) || this._excludedTools?.(legacy)) return false;
+			const enabled = this.settingsManager.getProjectPlugins(this._cwd)[name];
+			if (enabled === false || this._excludedTools?.(name) || this._excludedTools?.(legacy)) return false;
 			if (allowedTools) return allowedTools(name) || (name === "pdf" && allowedTools(legacy));
 			const configured = this.settingsManager.getSettings().defaultTools;
 			const modifiers = [...(Array.isArray(configured) ? configured : []), ...this._defaultToolModifiers];
-			return !modifiers
-				.findLast(
-					(entry) =>
-						entry === `-${legacy}` ||
-						entry === `-${name}` ||
-						entry === `+${name}` ||
-						(name === "pdf" && entry === `+${legacy}`),
-				)
-				?.startsWith("-");
+			const modifier = modifiers.findLast(
+				(entry) =>
+					entry === `-${legacy}` ||
+					entry === `-${name}` ||
+					entry === `+${name}` ||
+					(name === "pdf" && entry === `+${legacy}`),
+			);
+			if (modifier) return modifier.startsWith("+");
+			if (modifiers.includes(name) || (name === "pdf" && modifiers.includes(legacy))) return true;
+			return enabled ?? SETTINGS_DEFAULTS.plugins[name];
 		});
 		const definitionRegistry = new Map<string, ToolDefinitionEntry>(
 			Array.from(this._baseToolDefinitions.entries())

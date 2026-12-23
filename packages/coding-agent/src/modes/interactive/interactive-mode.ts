@@ -1186,6 +1186,7 @@ export class InteractiveMode {
 			terminal.session = {
 				manager: () => this.sessionManager,
 				settings: () => this.settingsManager,
+				syncProjectPlugin: (name, enabled) => this.session.setProjectPlugin(name, enabled, { persist: false }),
 				context: () => this.session.createReplacedSessionContext(),
 				pendingText: () => {
 					const { steering, followUp } = this.getAllQueuedMessages();
@@ -6126,6 +6127,7 @@ export class InteractiveMode {
 					imageWidthCells: this.settingsManager.getImageWidthCells(),
 					autoResizeImages: this.settingsManager.getImageAutoResize(),
 					blockImages: this.settingsManager.getBlockImages(),
+					plugins: this.settingsManager.getProjectPlugins(this.sessionManager.getCwd()),
 					enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
 					steeringMode: this.session.steeringMode,
 					followUpMode: this.session.followUpMode,
@@ -6186,6 +6188,11 @@ export class InteractiveMode {
 					},
 					onBlockImagesChange: (blocked) => {
 						this.settingsManager.setBlockImages(blocked);
+					},
+					onPluginChange: (name, enabled) => {
+						this.session.setProjectPlugin(name, enabled);
+						const terminal = this.webTerminal;
+						if (terminal) terminal.workspace.syncProjectPlugin(terminal, name, enabled);
 					},
 					onEnableSkillCommandsChange: (enabled) => {
 						this.settingsManager.setEnableSkillCommands(enabled);

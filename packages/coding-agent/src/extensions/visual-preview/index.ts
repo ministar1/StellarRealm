@@ -23,12 +23,12 @@ export default function visualPreview(pi: ExtensionAPI) {
 	});
 	pi.on("resources_discover", (_event, ctx) => {
 		if (!ctx.isProjectTrusted()) return;
-		// Discovery runs only at startup and reload. Select active skills when building each prompt.
-		const registered = new Set(pi.getAllTools().map((tool) => tool.name));
+		// Discover both fallbacks once so a plugin can be enabled without reloading extensions.
+		// Only active tools expose their bundled skills to prompts and slash commands.
 		const commands = pi.getCommands();
 		const skillPaths: string[] = [];
-		for (const [name, tool] of previewSkillTools) {
-			if (registered.has(tool) && !commands.some((command) => command.name === `skill:${name}`)) {
+		for (const name of previewSkillTools.keys()) {
+			if (!commands.some((command) => command.name === `skill:${name}`)) {
 				skillPaths.push(join(getDocsPath(), "skills", name, "SKILL.md"));
 			}
 		}

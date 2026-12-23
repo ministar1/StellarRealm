@@ -141,6 +141,21 @@ const MarkdownSettingsSchema = Type.Object({
 	),
 });
 
+const PluginSettingsSchema = Type.Object(
+	{
+		browser: Type.Optional(
+			Type.Boolean({
+				description: "Enable the built-in local browser.",
+				default: SETTINGS_DEFAULTS.plugins.browser,
+			}),
+		),
+		pdf: Type.Optional(
+			Type.Boolean({ description: "Enable the built-in PDF reader.", default: SETTINGS_DEFAULTS.plugins.pdf }),
+		),
+	},
+	{ description: "Built-in plugins for one working directory." },
+);
+
 const WarningSettingsSchema = Type.Object({
 	anthropicExtraUsage: Type.Optional(Type.Boolean({ default: SETTINGS_DEFAULTS.warnings.anthropicExtraUsage })),
 });
@@ -251,6 +266,11 @@ export const SettingsSchema = Type.Object(
 		projectNames: Type.Optional(
 			Type.Record(Type.String(), Type.String(), {
 				description: "Personal project display names by working directory.",
+			}),
+		),
+		projectPlugins: Type.Optional(
+			Type.Record(Type.String(), PluginSettingsSchema, {
+				description: "Personal plugin choices by normalized project directory.",
 			}),
 		),
 		extensionChangelogVersions: Type.Optional(
@@ -515,6 +535,7 @@ export interface ProviderRetrySettings extends Static<typeof ProviderRetrySettin
 export interface RetrySettings extends Omit<Static<typeof RetrySettingsSchema>, "maxDelayMs"> {}
 export interface TerminalSettings extends Static<typeof TerminalSettingsSchema> {}
 export interface ImageSettings extends Static<typeof ImageSettingsSchema> {}
+export interface PluginSettings extends Static<typeof PluginSettingsSchema> {}
 export interface ThinkingBudgetsSettings extends Static<typeof ThinkingBudgetsSettingsSchema> {}
 export type MermaidRenderingMode = NonNullable<Static<typeof MarkdownSettingsSchema>["mermaid"]>;
 export interface MarkdownSettings extends Static<typeof MarkdownSettingsSchema> {}

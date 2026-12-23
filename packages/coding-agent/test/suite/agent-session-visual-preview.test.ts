@@ -15,6 +15,7 @@ it("honors old screenshot exclusions and never previews a changed PDF automatica
 	const harness = await createHarness({ extensionFactories, excludedToolNames: ["screenshot_web"] });
 	try {
 		await harness.session.bindExtensions({});
+		harness.session.setProjectPlugin("pdf", true);
 		const configDir = join(harness.tempDir, CONFIG_DIR_NAME);
 		mkdirSync(configDir, { recursive: true });
 		writeFileSync(join(configDir, "visual-preview.json"), JSON.stringify({ targets: [{ path: "out.pdf" }] }));

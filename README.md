@@ -87,7 +87,7 @@ npm run setup:web
 
 ## 使用与定制
 
-- `sr` 可以在同一个本地浏览器页面里填写表单、点击按钮、检查请求并执行断言，也能查询 PDF 页数、尺寸和文字。支持图片输入的模型还可以截取网页、翻阅 PDF、查看多页缩略图和放大局部。[浏览器测试与 PDF 预览](packages/coding-agent/docs/visual-preview.md)
+- 在网页「设置 → 插件管理」或终端 `/settings` 中，按项目开关[本地浏览器和 PDF 阅读器](packages/coding-agent/docs/visual-preview.md)。浏览器默认开启，可以填写表单、点击按钮、检查请求并执行断言。PDF 阅读器默认关闭，开启后可以查询页数、尺寸和文字。支持图片输入的模型还可以截取网页、翻阅 PDF、查看多页缩略图和放大局部。
 - 在[交互模式](packages/coding-agent/docs/usage.md)中直接处理项目。在脚本中，可用 [CLI](packages/coding-agent/docs/cli.md) 输出文本或 JSON，也可通过 [RPC](packages/coding-agent/docs/rpc.md) 控制会话。
 - 用[扩展](packages/coding-agent/docs/extensions.md)添加工具和命令，用 [skill](packages/coding-agent/docs/skills.md) 和[提示词模板](packages/coding-agent/docs/prompt-templates.md)复用工作流程，用[主题](packages/coding-agent/docs/themes.md)调整终端配色。这些内容可以打成 [Pi 包](packages/coding-agent/docs/packages.md)分发。
 - 开发自己的应用时，通过 [TypeScript SDK](packages/coding-agent/docs/sdk.md) 创建会话，将 `cwd` 设为用户要打开的项目目录。

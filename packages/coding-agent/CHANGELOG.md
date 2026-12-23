@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Web settings and `/settings` now manage [browser and PDF plugins](docs/visual-preview.md) per project. The browser starts enabled and the PDF reader starts disabled. Turning a plugin off removes its tool, rules and bundled skill from subsequent requests in that project.
 - The default system prompt directs the agent to relevant documentation sections and examples for Pi development, with further reading for affected contracts and compatibility.
 - Desktop web shortcuts open the browser without a terminal window and stop their agent process after the last tab closes. The project menu can archive all conversations or remove the project from the sidebar and permanently delete its conversations, including archived ones.
 

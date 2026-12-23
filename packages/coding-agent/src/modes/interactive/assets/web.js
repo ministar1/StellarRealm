@@ -597,6 +597,17 @@ function paintSettings(dialog, choose) {
 			const container = el("div");
 			body.replaceChildren(container);
 			run(() => archives(container));
+		} else if (page.items.some((item) => item.value.startsWith("plugin-"))) {
+			if (state.cwd) {
+				const project = el("div", "settings-project");
+				project.append(
+					el("strong", "", "仅对当前项目生效 · " + (state.projectName || state.cwd)),
+					el("div", "muted", state.cwd),
+				);
+				body.replaceChildren(project, ...page.items.map((item) => settingRow(item, choose, dialog.id)));
+			} else {
+				body.replaceChildren(el("p", "muted small", "请先打开项目，再管理该项目的插件。"));
+			}
 		} else {
 			body.replaceChildren(...page.items.map((item) => settingRow(item, choose, dialog.id)));
 		}

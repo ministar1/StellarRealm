@@ -33,6 +33,28 @@
       },
       "description": "Personal project display names by working directory."
     },
+    "projectPlugins": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {
+          "type": "object",
+          "properties": {
+            "browser": {
+              "type": "boolean",
+              "description": "Enable the built-in local browser.",
+              "default": true
+            },
+            "pdf": {
+              "type": "boolean",
+              "description": "Enable the built-in PDF reader.",
+              "default": false
+            }
+          },
+          "description": "Built-in plugins for one working directory."
+        }
+      },
+      "description": "Personal plugin choices by normalized project directory."
+    },
     "extensionChangelogVersions": {
       "type": "object",
       "patternProperties": {

@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createExtensionRuntime } from "../src/core/extensions/loader.ts";
 import { DefaultResourceLoader, type ResourceLoader } from "../src/core/resource-loader.ts";
@@ -67,6 +68,7 @@ This is a test skill.
 		const harness = await createHarness({ resourceLoader });
 		try {
 			await harness.session.bindExtensions({});
+			harness.session.setProjectPlugin("pdf", true);
 			const { skills, diagnostics } = resourceLoader.getSkills();
 			expect(diagnostics).toEqual([]);
 			expect(skills.find((skill) => skill.name === "web-testing")?.description).toBe(
@@ -78,20 +80,33 @@ This is a test skill.
 		}
 	});
 
-	it("keeps bundled preview skills in sync with tools across loadout changes and reload", async () => {
+	it("removes disabled plugin declarations, rules and skills from requests on the same branch", async () => {
 		const resourceLoader = new DefaultResourceLoader({
 			cwd: tempDir,
 			agentDir: tempDir,
 			extensionFactories: [{ name: "visual-preview", builtin: true, factory: visualPreview }],
 		});
 		await resourceLoader.reload();
-		const { session, cleanup } = await createHarness({ resourceLoader });
+		const { session, setResponses, cleanup } = await createHarness({ resourceLoader });
 		try {
 			await session.bindExtensions({});
-			session.setActiveToolsByName(["read", "browser"]);
-			expect(session.systemPrompt).not.toContain("<name>pdf-review</name>");
+			const requests: string[] = [];
+			setResponses(
+				["first", "second"].map((reply) => (context) => {
+					requests.push(JSON.stringify(context));
+					return fauxAssistantMessage(reply);
+				}),
+			);
+			await session.prompt("one");
+			expect(requests[0]).toContain("web-testing");
+			expect(requests[0]).not.toMatch(/"name":"pdf"|For PDF layout|pdf-review/);
+			session.setProjectPlugin("browser", false);
+			session.setProjectPlugin("pdf", true);
+			await session.prompt("two");
+			expect(requests[1]).not.toMatch(/"name":"browser"|Verify affected web behavior|web-testing/);
+			expect(requests[1]).toContain("pdf-review");
 			await session.reload();
-			session.setActiveToolsByName(["read", "pdf"]);
+			session.setActiveToolsByName(["read", "browser", "pdf"]);
 			expect(session.systemPrompt).toContain("<name>pdf-review</name>");
 			expect(session.systemPrompt).not.toContain("<name>web-testing</name>");
 			expect(resourceLoader.getSkills().skills.map((skill) => skill.name)).toEqual(["test-skill", "pdf-review"]);

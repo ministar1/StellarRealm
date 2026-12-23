@@ -1,6 +1,7 @@
 const categories = {
 	"会话与消息": ["steering-mode", "follow-up-mode", "double-escape-action", "tree-filter-mode", "share-destination"],
 	"模型与连接": ["model-thinking", "autocompact", "cache-warming-mode", "transport", "http-idle-timeout"],
+	"插件管理": ["plugin-browser", "plugin-pdf"],
 	图片: ["show-images", "image-width-cells", "auto-resize-images", "block-images"],
 	"外观与编辑": [
 		"theme", "hide-thinking", "mermaid-rendering", "editor-padding", "output-padding", "autocomplete-max-visible",
@@ -72,6 +73,14 @@ export const settingGuides = {
 	"http-idle-timeout": {
 		detail: "发送请求后，等待响应头或下一段数据都有一个最长空闲时间。收到新数据后会重新计时，因此整次回复可以持续得更久。",
 		example: "设为 5 分钟时，只要模型每分钟都有新数据，一次持续 10 分钟的回复也可以正常完成。",
+	},
+	"plugin-browser": {
+		detail: "本地浏览器默认开启。助手可以在受信任的项目中打开本地网页、操作控件并查看截图。关闭后，本项目后续请求会移除对应工具、使用规则和内置 skill。",
+		example: "启动本地网站后，可以让助手填写表单、点击提交，再检查页面是否显示成功提示。",
+	},
+	"plugin-pdf": {
+		detail: "PDF 阅读器默认关闭。开启后，助手可以在受信任的项目中提取 PDF 文字、查看页面或放大局部。关闭后，本项目后续请求会移除对应工具、使用规则和内置 skill。",
+		example: "生成报告后，可以让助手查看第 3 页，检查表格是否超出页边距。",
 	},
 	"show-images": {
 		detail: "控制会话记录中是否展示图片。支持内嵌图片的终端也能直接显示工具返回的图像。发送给模型的图片由「屏蔽图片」单独控制。",

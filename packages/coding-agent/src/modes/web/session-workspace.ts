@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { getStellarRealmDirectory } from "../../config.ts";
 import type { SessionManager } from "../../core/session-manager.ts";
-import type { SettingsManager } from "../../core/settings-manager.ts";
+import type { PluginSettings, SettingsManager } from "../../core/settings-manager.ts";
 import { getPathComparisonKey, pathsEqual } from "../../utils/paths.ts";
 import { sessionDisplayTitle } from "../../utils/session-title.ts";
 import type { WebSessionRow } from "./session-view.ts";
@@ -67,6 +67,16 @@ export class WebSessionWorkspace {
 
 	id(terminal: WebTerminal): string | undefined {
 		return this.bindings.get(terminal)?.id ?? terminal.draft?.id;
+	}
+
+	syncProjectPlugin(source: WebTerminal, name: keyof PluginSettings, enabled: boolean): void {
+		const cwd = source.cwd;
+		if (!cwd) return;
+		for (const terminal of this.terminals) {
+			if (terminal !== source && terminal.session && pathsEqual(terminal.session.manager().getCwd(), cwd)) {
+				terminal.session.syncProjectPlugin(name, enabled);
+			}
+		}
 	}
 
 	rememberProject(cwd: string): void {

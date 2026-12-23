@@ -320,6 +320,7 @@ export {
 	type FullscreenExitOutput,
 	type ImageSettings,
 	type PackageSource,
+	type PluginSettings,
 	type QuietStartup,
 	type RetrySettings,
 	SettingsManager,
