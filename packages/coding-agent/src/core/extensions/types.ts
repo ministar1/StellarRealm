@@ -620,7 +620,7 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
 	label: string;
 	/** Description for LLM */
 	description: string;
-	/** Optional one-line snippet for the Available tools section in the default system prompt. Custom tools are omitted from that section when this is not provided. */
+	/** Optional one-line description for extensions reading systemPromptOptions.toolSnippets. */
 	promptSnippet?: string;
 	/** Optional guideline bullets appended to the default system prompt Guidelines section when this tool is active. */
 	promptGuidelines?: string[];
@@ -1115,6 +1115,8 @@ export interface TurnEndEvent extends BoundaryState {
 export interface MessageStartEvent {
 	type: "message_start";
 	message: AgentMessage;
+	/** User text before skill and template expansion, without attachment content or image hints. */
+	inputText?: string;
 }
 
 /** Fired during assistant message streaming with token-by-token updates */

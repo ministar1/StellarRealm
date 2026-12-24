@@ -278,6 +278,7 @@ export class SettingsManager {
 	private globalSettings: Settings;
 	private projectSettings: Settings;
 	private settings: Settings;
+	private readonly blockImagesListeners = new Set<() => void>();
 	private projectTrusted: boolean;
 	private modifiedFields = new Set<keyof Settings>(); // Track global fields modified during session
 	private modifiedNestedFields = new Map<keyof Settings, Set<string>>(); // Track global nested field modifications
@@ -486,6 +487,14 @@ export class SettingsManager {
 		return structuredClone(this.projectSettings);
 	}
 
+	private updateSettings(settings = deepMergeSettings(this.globalSettings, this.projectSettings)): void {
+		const wasBlocked = this.getBlockImages();
+		this.settings = settings;
+		if (wasBlocked !== this.getBlockImages()) {
+			for (const listener of this.blockImagesListeners) listener();
+		}
+	}
+
 	isProjectTrusted(): boolean {
 		return this.projectTrusted;
 	}
@@ -502,7 +511,7 @@ export class SettingsManager {
 		if (!trusted) {
 			this.projectSettings = {};
 			this.projectSettingsLoadError = null;
-			this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+			this.updateSettings();
 			return;
 		}
 
@@ -512,7 +521,7 @@ export class SettingsManager {
 		if (projectLoad.error) {
 			this.recordError("project", projectLoad.error);
 		}
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.updateSettings();
 	}
 
 	async reload(): Promise<void> {
@@ -540,12 +549,12 @@ export class SettingsManager {
 			this.recordError("project", projectLoad.error);
 		}
 
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.updateSettings();
 	}
 
 	/** Apply additional overrides on top of current settings */
 	applyOverrides(overrides: Partial<Settings>): void {
-		this.settings = deepMergeSettings(this.settings, overrides);
+		this.updateSettings(deepMergeSettings(this.settings, overrides));
 	}
 
 	/** Mark a global field as modified during this session */
@@ -645,7 +654,7 @@ export class SettingsManager {
 	}
 
 	private save(): void {
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.updateSettings();
 
 		if (this.globalSettingsLoadError) {
 			return;
@@ -663,7 +672,7 @@ export class SettingsManager {
 	private saveProjectSettings(settings: Settings): void {
 		this.assertProjectTrustedForWrite();
 		this.projectSettings = structuredClone(settings);
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.updateSettings();
 
 		if (this.projectSettingsLoadError) {
 			return;
@@ -732,14 +741,21 @@ export class SettingsManager {
 	getProjectPlugins(cwd: string): PluginSettings {
 		const saved = this.globalSettings.projectPlugins?.[getPathComparisonKey(cwd)];
 		const plugins: PluginSettings = {};
-		if (typeof saved?.browser === "boolean") plugins.browser = saved.browser;
-		if (typeof saved?.pdf === "boolean") plugins.pdf = saved.pdf;
+		for (const name of ["browser", "pdf"] as const) {
+			const mode = saved?.[name];
+			if (mode === "auto" || typeof mode === "boolean") plugins[name] = mode;
+		}
 		return plugins;
 	}
 
-	setProjectPlugin(cwd: string, name: keyof PluginSettings, enabled: boolean, options?: { persist?: boolean }): void {
+	setProjectPlugin<K extends keyof PluginSettings>(
+		cwd: string,
+		name: K,
+		mode: Required<PluginSettings>[K],
+		options?: { persist?: boolean },
+	): void {
 		const key = getPathComparisonKey(cwd);
-		const plugins = { ...this.getProjectPlugins(cwd), [name]: enabled };
+		const plugins = { ...this.getProjectPlugins(cwd), [name]: mode };
 		this.globalSettings.projectPlugins = { ...this.globalSettings.projectPlugins, [key]: plugins };
 		if (options?.persist === false) {
 			// Another session in this project already saved the change.
@@ -1403,11 +1419,20 @@ export class SettingsManager {
 		return this.settings.images?.blockImages ?? SETTINGS_DEFAULTS.images.blockImages;
 	}
 
-	setBlockImages(blocked: boolean): void {
-		if (!this.globalSettings.images) {
-			this.globalSettings.images = {};
+	/** Fires when the effective setting changes, including on reload or a project override. */
+	onBlockImagesChange(listener: () => void): () => void {
+		this.blockImagesListeners.add(listener);
+		return () => this.blockImagesListeners.delete(listener);
+	}
+
+	setBlockImages(blocked: boolean, options?: { persist?: boolean }): void {
+		// The effective settings may still reference the previous global images object.
+		this.globalSettings.images = { ...this.globalSettings.images, blockImages: blocked };
+		if (options?.persist === false) {
+			// Another web session saved the global choice. Keep local overrides intact.
+			this.applyOverrides({ images: { blockImages: this.projectSettings.images?.blockImages ?? blocked } });
+			return;
 		}
-		this.globalSettings.images.blockImages = blocked;
 		this.markModified("images", "blockImages");
 		this.save();
 	}

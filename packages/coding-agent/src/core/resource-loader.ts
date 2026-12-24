@@ -470,7 +470,15 @@ export class DefaultResourceLoader implements ResourceLoader {
 	getSkills(options?: { includeInactive?: boolean }): { skills: Skill[]; diagnostics: ResourceDiagnostic[] } {
 		const skills = options?.includeInactive
 			? this.skills
-			: filterPreviewSkills(this.skills, () => this.extensionsResult.runtime.getActiveTools());
+			: filterPreviewSkills(this.skills, () => {
+					// Explicit slash commands can load deferred tools before their skills enter the prompt.
+					const runtime = this.extensionsResult.runtime;
+					const active = runtime.getActiveTools();
+					const deferred = runtime
+						.getAllTools()
+						.filter((tool) => tool.exposure === "deferred" && tool.sourceInfo.path === "builtin:visual-preview");
+					return [...active, ...deferred.map((tool) => tool.name)];
+				});
 		return { skills, diagnostics: this.skillDiagnostics };
 	}
 

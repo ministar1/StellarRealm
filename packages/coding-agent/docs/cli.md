@@ -34,7 +34,7 @@ With terminal stdin and stdout, Pi opens the terminal UI unless `--print`, `--mo
 | Input | Behavior |
 |---|---|
 | `message` | Provide an initial prompt |
-| `@path` | Include a text file or image in the first prompt |
+| `@path` | Include UTF-8 text or a supported image in the first prompt. PDFs and other detected binary files contribute only their absolute path and byte size. |
 | Piped stdin | Prepend its contents to the first prompt |
 | `--` | Stop option parsing so a prompt can begin with `-` |
 
@@ -185,7 +185,7 @@ Scripts run in a QuickJS sandbox and reach the other tools through `tools.<name>
 
 ### Tool search
 
-`tool_search` is off by default; enable it with `"defaultTools": ["+tool_search"]` or `--tools`. It uses the same ranking as `searchTools()` over tools that are not declared yet and declares the matches for the next model call. Loaded tools are recorded in the session like other tool changes, so they stay declared on that branch.
+[Browser and PDF Auto modes](visual-preview.md) in trusted projects and deferred MCP servers activate `tool_search` automatically. You can also enable it with `"defaultTools": ["+tool_search"]` or `--tools`. It uses the same ranking as `searchTools()` over tools that are not declared yet and declares the matches for the next model call. Loaded tools are recorded in the session like other tool changes, so they stay declared on that branch.
 
 <a id="resource-options"></a>
 

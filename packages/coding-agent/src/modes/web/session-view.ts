@@ -275,7 +275,7 @@ export interface WebSessionRow {
 export interface WebSessionView {
 	manager(): SessionManager;
 	settings(): SettingsManager;
-	syncProjectPlugin(name: keyof PluginSettings, enabled: boolean): void;
+	syncProjectPlugin<K extends keyof PluginSettings>(name: K, mode: Required<PluginSettings>[K]): void;
 	context(): ReplacedSessionContext;
 	pendingText(): string;
 	row(): WebSessionRow | undefined;

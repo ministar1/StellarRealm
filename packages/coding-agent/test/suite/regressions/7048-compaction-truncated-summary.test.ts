@@ -45,4 +45,14 @@ describe("#7048 truncated compaction summaries", () => {
 		await expect(harness.session.compact()).rejects.toThrow("generation hit the token cap");
 		expect(harness.sessionManager.getEntries().filter((entry) => entry.type === "compaction")).toHaveLength(0);
 	});
+
+	it("keeps the original context when the model returns only whitespace", async () => {
+		harness = await createHarness();
+		seedCompactableSession(harness);
+		const before = harness.sessionManager.buildSessionContext().messages;
+		harness.setResponses([fauxAssistantMessage(" \n\t")]);
+
+		await expect(harness.session.compact()).rejects.toThrow("was empty");
+		expect(harness.sessionManager.buildSessionContext().messages).toEqual(before);
+	});
 });

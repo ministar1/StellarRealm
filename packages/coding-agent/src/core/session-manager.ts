@@ -1311,7 +1311,7 @@ export class SessionManager {
 		return entry;
 	}
 
-	/** Append a compaction summary as child of current leaf, then advance leaf. Returns entry id. */
+	/** Append a non-empty compaction summary as child of current leaf, then advance leaf. Returns entry id. */
 	appendCompaction<T = unknown>(
 		summary: string,
 		firstKeptEntryId: string | null,
@@ -1320,6 +1320,8 @@ export class SessionManager {
 		fromHook?: boolean,
 		usage?: Usage,
 	): string {
+		// Custom compaction hooks can bypass the default model response checks.
+		if (!summary.trim()) throw new Error("Compaction summary was empty");
 		const timestamp = new Date().toISOString();
 		const systemMessage = getCurrentSystemMessage(this.buildSessionProjection().messages);
 		const id = generateId(this.byId);

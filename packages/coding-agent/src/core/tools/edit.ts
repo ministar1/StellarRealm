@@ -17,11 +17,8 @@ import { type TypeBoxAgentTool, wrapToolDefinition } from "./tool-definition-wra
 
 const replaceEditSchema = Type.Object(
 	{
-		oldText: Type.String({
-			description:
-				"Exact text for one targeted replacement. It must be unique in the original file and must not overlap with any other edits[].oldText in the same call.",
-		}),
-		newText: Type.String({ description: "Replacement text for this targeted edit." }),
+		oldText: Type.String({ description: "Short, exact text that occurs once in the original file." }),
+		newText: Type.String({ description: "Replacement text." }),
 	},
 	{},
 );
@@ -31,7 +28,7 @@ const editSchema = Type.Object(
 		path: Type.String({ description: "Path to the file to edit (relative or absolute)" }),
 		edits: Type.Array(replaceEditSchema, {
 			description:
-				"One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits. If two changes touch the same block or nearby lines, merge them into one edit instead.",
+				"One or more non-overlapping replacements. Merge nearby changes and keep distant changes separate.",
 		}),
 	},
 	{},
@@ -39,10 +36,7 @@ const editSchema = Type.Object(
 
 export const editToolSystemPromptContribution = {
 	snippet: "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
-	guidelines: [
-		"Use edit for targeted changes. Batch changes to one file in a single call.",
-		"Each edits[].oldText must exactly and uniquely match the original file. Keep matches short and non-overlapping; merge nearby changes without including large unchanged regions.",
-	],
+	guidelines: ["Use edit for targeted changes. Batch changes to one file in a single call."],
 } as const;
 
 export type EditToolInput = Static<typeof editSchema>;
@@ -143,8 +137,7 @@ export function createEditToolDefinition(
 	return {
 		name: "edit",
 		label: "edit",
-		description:
-			"Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.",
+		description: "Replace text in a single file.",
 		promptSnippet: editToolSystemPromptContribution.snippet,
 		promptGuidelines: [...editToolSystemPromptContribution.guidelines],
 		parameters: editSchema,

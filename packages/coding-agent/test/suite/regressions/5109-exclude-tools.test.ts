@@ -15,7 +15,7 @@ describe("regression #5109: exclude tools", () => {
 					name: "ask_question",
 					label: "Ask Question",
 					description: "Ask a question",
-					promptSnippet: "Ask a question",
+					promptGuidelines: ["Use ask_question to clarify the request."],
 					parameters: Type.Object({}),
 					execute: async () => ({
 						content: [{ type: "text", text: "ok" }],
@@ -26,7 +26,7 @@ describe("regression #5109: exclude tools", () => {
 					name: "dynamic_tool",
 					label: "Dynamic Tool",
 					description: "Dynamic test tool",
-					promptSnippet: "Run dynamic test behavior",
+					promptGuidelines: ["Use dynamic_tool for dynamic tests."],
 					parameters: Type.Object({}),
 					execute: async () => ({
 						content: [{ type: "text", text: "ok" }],
@@ -56,9 +56,9 @@ describe("regression #5109: exclude tools", () => {
 			expect(activeToolNames).not.toContain("ask_question");
 			expect(activeToolNames).toEqual(expect.arrayContaining(["bash", "dynamic_tool", "edit", "write"]));
 
-			expect(harness.session.systemPrompt).not.toContain("- read:");
+			expect(harness.session.systemPrompt).not.toContain("Use read to examine files");
 			expect(harness.session.systemPrompt).not.toContain("ask_question");
-			expect(harness.session.systemPrompt).toContain("- dynamic_tool: Run dynamic test behavior");
+			expect(harness.session.systemPrompt).toContain("Use dynamic_tool for dynamic tests.");
 		} finally {
 			harness.cleanup();
 		}
@@ -76,9 +76,7 @@ describe("regression #5109: exclude tools", () => {
 
 			expect(toolNames(harness.session.getAllTools())).toEqual(["bash"]);
 			expect(harness.session.getActiveToolNames()).toEqual(["bash"]);
-			expect(harness.session.systemPrompt).toContain("- bash:");
-			expect(harness.session.systemPrompt).not.toContain("- read:");
-			expect(harness.session.systemPrompt).not.toContain("ask_question");
+			expect(harness.session.systemPrompt).toContain("Use bash for file operations");
 		} finally {
 			harness.cleanup();
 		}

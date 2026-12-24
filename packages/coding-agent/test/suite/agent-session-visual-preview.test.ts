@@ -6,10 +6,14 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { chromium } from "playwright-core";
 import { expect, it, vi } from "vitest";
 import { CONFIG_DIR_NAME } from "../../src/config.ts";
+import toolSearch from "../../src/extensions/tool-search/index.ts";
 import visualPreview from "../../src/extensions/visual-preview/index.ts";
 import { createHarness, getMessageText, getToolResult } from "./harness.ts";
 
-const extensionFactories = [{ factory: visualPreview, path: "builtin:visual-preview" }];
+const extensionFactories = [
+	{ factory: visualPreview, path: "builtin:visual-preview" },
+	{ factory: toolSearch, path: "builtin:tool-search" },
+];
 
 it("honors old screenshot exclusions and never previews a changed PDF automatically", async () => {
 	const harness = await createHarness({ extensionFactories, excludedToolNames: ["screenshot_web"] });
@@ -64,6 +68,9 @@ it.runIf(process.env.STELLAR_CHROMIUM_PATH || existsSync(testBrowser))(
 			const url = `http://127.0.0.1:${address.port}/`;
 			await harness.session.bindExtensions({});
 			harness.setResponses([
+				fauxAssistantMessage(fauxToolCall("tool_search", { query: "browser", limit: 1 }), {
+					stopReason: "toolUse",
+				}),
 				fauxAssistantMessage(fauxToolCall("browser", { action: "open", url }), { stopReason: "toolUse" }),
 				fauxAssistantMessage("Ready."),
 			]);
@@ -100,7 +107,9 @@ it.runIf(process.env.STELLAR_CHROMIUM_PATH || existsSync(testBrowser))(
 				fauxAssistantMessage("Checked."),
 			]);
 			await harness.session.prompt("Test the form.");
-			const results = harness.session.messages.filter((m) => m.role === "toolResult");
+			const results = harness.session.messages
+				.filter((m) => m.role === "toolResult")
+				.filter((m) => m.toolName === "browser");
 			expect(results.filter((m) => m.isError)).toEqual([results[5], results[6]]);
 			expect(results.filter((m) => m.content.some((block) => block.type === "image"))).toEqual([results[4]]);
 			expect(JSON.parse(getMessageText(results[5]))).toMatchObject({

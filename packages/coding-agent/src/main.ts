@@ -1032,6 +1032,8 @@ async function runMain(cliArgs: string[], options: MainOptions | undefined, term
 	}
 	time("readPipedStdin");
 
+	// Preparing the message consumes the first argument and incorporates @file contents.
+	const initialInputText = parsed.messages[0] ?? "";
 	const { initialMessage, initialImages } = await prepareInitialMessage(parsed, stdinContent);
 	time("prepareInitialMessage");
 	initTheme(settingsManager.getTheme(), appMode === "interactive");
@@ -1092,6 +1094,7 @@ async function runMain(cliArgs: string[], options: MainOptions | undefined, term
 			modelFallbackMessage: session.model ? undefined : modelFallbackMessage,
 			autoTrustOnReloadCwd,
 			initialMessage,
+			initialInputText,
 			initialImages,
 			initialMessages: parsed.messages,
 			verbose: parsed.verbose,

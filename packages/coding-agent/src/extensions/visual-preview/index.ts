@@ -1,11 +1,9 @@
-import { join } from "node:path";
 import { Type } from "typebox";
-import { getDocsPath } from "../../config.ts";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
 import { processImage } from "../../utils/image-process.ts";
 import { BrowserSession, browserParameters } from "./browser.ts";
 import { PdfSession, pdfNeedsImage, pdfParameters } from "./pdf.ts";
-import { previewSkillTools } from "./skills.ts";
+import { previewSkillPath, previewSkillTools } from "./skills.ts";
 
 const outputSchema = Type.Object({
 	type: Type.Literal("image"),
@@ -24,12 +22,12 @@ export default function visualPreview(pi: ExtensionAPI) {
 	pi.on("resources_discover", (_event, ctx) => {
 		if (!ctx.isProjectTrusted()) return;
 		// Discover both fallbacks once so a plugin can be enabled without reloading extensions.
-		// Only active tools expose their bundled skills to prompts and slash commands.
+		// A deferred tool exposes its slash command while its prompt waits for activation.
 		const commands = pi.getCommands();
 		const skillPaths: string[] = [];
 		for (const name of previewSkillTools.keys()) {
 			if (!commands.some((command) => command.name === `skill:${name}`)) {
-				skillPaths.push(join(getDocsPath(), "skills", name, "SKILL.md"));
+				skillPaths.push(previewSkillPath(name));
 			}
 		}
 		return { skillPaths };

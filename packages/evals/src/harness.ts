@@ -13,6 +13,9 @@ import {
 	createAgentSessionFromServices,
 	createAgentSessionServices,
 	getAgentDir,
+	getDocsPath,
+	getExamplesPath,
+	getReadmePath,
 	type InlineExtension,
 	ModelRuntime,
 	readStoredCredential,
@@ -491,18 +494,13 @@ export function resolveDocumentationVariant(
 	throw new TypeError('PI_EVAL_VARIANT must be "without_docs" or "with_docs".');
 }
 
-export function excludePiDocumentation(defaultPrompt: string): string {
-	const documentationStartMarker = "\n<docs>\n";
-	const documentationEndMarker = "\n</docs>";
-	const documentationStart = defaultPrompt.indexOf(documentationStartMarker);
-	if (documentationStart === -1) throw new Error("Default Pi system prompt has no Pi documentation section.");
-	const documentationEnd = defaultPrompt.indexOf(documentationEndMarker, documentationStart);
-	if (documentationEnd === -1) throw new Error("Default Pi system prompt has no complete Pi documentation section.");
+export function includePiDocumentation(defaultPrompt: string): string {
 	const cwdStart = defaultPrompt.lastIndexOf("\n<cwd>\n");
-	if (cwdStart < documentationEnd) throw new Error("Default Pi system prompt has no working-directory section.");
-	return (
-		defaultPrompt.slice(0, documentationStart) + defaultPrompt.slice(documentationEnd + documentationEndMarker.length)
-	);
+	if (cwdStart === -1) throw new Error("Default Pi system prompt has no working-directory section.");
+	const docs = `<docs>
+For Pi tasks, see ${getReadmePath()}, the guides in ${getDocsPath()} and the examples in ${getExamplesPath()}.
+</docs>`;
+	return `${defaultPrompt.slice(0, cwdStart)}\n${docs}\n${defaultPrompt.slice(cwdStart)}`;
 }
 
 type DocumentationHarnessOptions = Omit<
@@ -531,7 +529,7 @@ export function createPiDocumentationEvalHarness<TOutput extends JsonValue>(
 		...options,
 		name: variant,
 		tools: options.tools ?? [...DOCUMENTATION_EVAL_TOOLS],
-		...(variant === "without_docs" ? { transformSystemPrompt: excludePiDocumentation } : {}),
+		...(variant === "with_docs" ? { transformSystemPrompt: includePiDocumentation } : {}),
 		expectedPiDocumentation: variant === "with_docs",
 	});
 }

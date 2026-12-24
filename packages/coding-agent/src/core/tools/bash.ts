@@ -43,7 +43,7 @@ const bashSchema = Type.Object({
 
 export const bashToolSystemPromptContribution = {
 	snippet: "Execute bash commands (ls, grep, find, etc.)",
-	guidelines: ["You can inspect PI_* environment variables for current model and session details."],
+	guidelines: [],
 } as const;
 
 export type BashToolInput = Static<typeof bashSchema>;
@@ -269,7 +269,6 @@ export interface ShellToolConfig {
 	shellName: string;
 	prompt: string;
 	promptSnippet: string;
-	promptGuidelines?: readonly string[];
 	tempFilePrefix: string;
 }
 
@@ -287,7 +286,6 @@ export function createShellToolDefinition(
 		label: config.label,
 		description: `Execute a ${config.shellName} command in the current working directory. Returns stdout and stderr. Output is truncated to last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.`,
 		promptSnippet: config.promptSnippet,
-		promptGuidelines: exposeSessionEnvironment && config.promptGuidelines ? [...config.promptGuidelines] : undefined,
 		parameters: bashSchema,
 		outputSchema: bashOutputSchema,
 		constrainedSampling: { type: "json_schema", strict: "prefer" },
@@ -474,7 +472,6 @@ const bashToolConfig: ShellToolConfig = {
 	shellName: "bash",
 	prompt: "$",
 	promptSnippet: bashToolSystemPromptContribution.snippet,
-	promptGuidelines: bashToolSystemPromptContribution.guidelines,
 	tempFilePrefix: "pi-bash",
 };
 
@@ -488,9 +485,6 @@ export function createBashToolDefinition(
 export function createBashTool(cwd: string, options?: BashToolOptions): TypeBoxAgentTool<typeof bashSchema> {
 	const definition = createBashToolDefinition(cwd, options);
 	const tool = wrapToolDefinition(definition);
-	Object.assign(tool, {
-		promptSnippet: definition.promptSnippet,
-		promptGuidelines: definition.promptGuidelines,
-	});
+	Object.assign(tool, { promptSnippet: definition.promptSnippet });
 	return tool;
 }

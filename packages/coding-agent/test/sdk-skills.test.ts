@@ -1,13 +1,20 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import {
+	fauxAssistantMessage,
+	fauxToolCall,
+	getCurrentSystemPrompt,
+	getCurrentTools,
+	type TranscriptContext,
+} from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createExtensionRuntime } from "../src/core/extensions/loader.ts";
 import { DefaultResourceLoader, type ResourceLoader } from "../src/core/resource-loader.ts";
 import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
+import toolSearch from "../src/extensions/tool-search/index.ts";
 import visualPreview from "../src/extensions/visual-preview/index.ts";
 import { createHarness } from "./suite/harness.ts";
 
@@ -80,6 +87,71 @@ This is a test skill.
 		}
 	});
 
+	it.each([
+		{ tool: "browser", skill: "web-testing", other: "pdf" },
+		{ tool: "pdf", skill: "pdf-review", other: "browser" },
+	] as const)(
+		"loads only $tool and its bundled skill on search or explicit invocation",
+		async ({ tool, skill, other }) => {
+			const resourceLoader = new DefaultResourceLoader({
+				cwd: tempDir,
+				agentDir: tempDir,
+				extensionFactories: [
+					{ name: "visual-preview", builtin: true, factory: visualPreview },
+					{ name: "tool-search", builtin: true, factory: toolSearch },
+				],
+			});
+			await resourceLoader.reload();
+			const { session, setResponses, cleanup } = await createHarness({ resourceLoader });
+			try {
+				await session.bindExtensions({});
+				const requests: TranscriptContext[] = [];
+				const record = (context: TranscriptContext) => {
+					requests.push(context);
+					return requests.length === 1
+						? fauxAssistantMessage(fauxToolCall("tool_search", { query: tool, limit: 1 }), {
+								stopReason: "toolUse",
+							})
+						: fauxAssistantMessage("Done.");
+				};
+				setResponses([record, record, record, record]);
+				await session.prompt(`Use ${tool}.`);
+				await session.prompt("Check again.");
+				const names = (request: TranscriptContext) => getCurrentTools(request.messages).map((tool) => tool.name);
+				expect(names(requests[0])).toContain("tool_search");
+				expect(names(requests[0])).not.toContain(tool);
+				const initialPrompt = getCurrentSystemPrompt(requests[0].messages);
+				expect(initialPrompt).toContain(`tool_search with query "${tool}"`);
+				expect(initialPrompt).not.toMatch(/web-testing|pdf-review|Verify affected web behavior|For PDF layout/);
+				for (const request of requests.slice(1)) {
+					expect(names(request)).toContain(tool);
+					expect(names(request)).not.toContain(other);
+					expect(getCurrentSystemPrompt(request.messages)).toContain(skill);
+					expect(getCurrentSystemPrompt(request.messages)).toContain(`tool_search with query "${other}"`);
+				}
+				const searched = session.sessionManager.getLeafId()!;
+				session.setProjectPlugin(other, true);
+				session.setProjectPlugin(tool, true);
+				session.setProjectPlugin(tool, "auto");
+				expect(session.getActiveToolNames()).not.toContain(tool);
+				await session.prompt(`/skill:${skill} Check again.`);
+				expect(names(requests[3])).toContain(tool);
+				// The other tool was always on. Returning it to Auto should not count as discovery.
+				const explicit = session.sessionManager.getLeafId()!;
+				session.setProjectPlugin(other, "auto");
+				await session.navigateTree(searched, { summarize: false });
+				await session.navigateTree(explicit, { summarize: false });
+				expect(session.getActiveToolNames()).toContain(tool);
+				expect(session.getActiveToolNames()).not.toContain(other);
+				session.settingsManager.setProjectTrusted(false);
+				session.setProjectPlugin(tool, true);
+				expect(session.getCallableToolNames()).not.toContain(tool);
+			} finally {
+				cleanup();
+			}
+		},
+	);
+
 	it("removes disabled plugin declarations, rules and skills from requests on the same branch", async () => {
 		const resourceLoader = new DefaultResourceLoader({
 			cwd: tempDir,
@@ -91,6 +163,7 @@ This is a test skill.
 		try {
 			await session.bindExtensions({});
 			const requests: string[] = [];
+			session.setProjectPlugin("pdf", false);
 			setResponses(
 				["first", "second"].map((reply) => (context) => {
 					requests.push(JSON.stringify(context));

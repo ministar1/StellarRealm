@@ -494,6 +494,8 @@ export interface InteractiveModeOptions {
 	autoTrustOnReloadCwd?: string;
 	/** Initial message to send on startup (can include @file content) */
 	initialMessage?: string;
+	/** User text before incorporating @file contents. */
+	initialInputText?: string;
 	/** Images to attach to the initial message */
 	initialImages?: ImageContent[];
 	/** Additional messages to send after the initial message */
@@ -1186,7 +1188,7 @@ export class InteractiveMode {
 			terminal.session = {
 				manager: () => this.sessionManager,
 				settings: () => this.settingsManager,
-				syncProjectPlugin: (name, enabled) => this.session.setProjectPlugin(name, enabled, { persist: false }),
+				syncProjectPlugin: (name, mode) => this.session.setProjectPlugin(name, mode, { persist: false }),
 				context: () => this.session.createReplacedSessionContext(),
 				pendingText: () => {
 					const { steering, followUp } = this.getAllQueuedMessages();
@@ -1452,7 +1454,10 @@ export class InteractiveMode {
 		// Process initial messages
 		if (initialMessage) {
 			try {
-				await this.session.prompt(initialMessage, { images: initialImages });
+				await this.session.prompt(initialMessage, {
+					images: initialImages,
+					inputText: this.options.initialInputText,
+				});
 			} catch (error: unknown) {
 				const errorMessage = error instanceof Error ? error.message : uiText("Unknown error occurred");
 				this.showError(errorMessage);
@@ -4227,6 +4232,7 @@ export class InteractiveMode {
 					let accepted = false;
 					void session
 						.prompt(text, {
+							inputText: value,
 							images,
 							streamingBehavior: mode,
 							preflightResult: () => {
@@ -6188,11 +6194,12 @@ export class InteractiveMode {
 					},
 					onBlockImagesChange: (blocked) => {
 						this.settingsManager.setBlockImages(blocked);
+						this.webTerminal?.workspace.syncBlockImages(this.settingsManager, blocked);
 					},
-					onPluginChange: (name, enabled) => {
-						this.session.setProjectPlugin(name, enabled);
+					onPluginChange: (name, mode) => {
+						this.session.setProjectPlugin(name, mode);
 						const terminal = this.webTerminal;
-						if (terminal) terminal.workspace.syncProjectPlugin(terminal, name, enabled);
+						if (terminal) terminal.workspace.syncProjectPlugin(terminal, name, mode);
 					},
 					onEnableSkillCommandsChange: (enabled) => {
 						this.settingsManager.setEnableSkillCommands(enabled);

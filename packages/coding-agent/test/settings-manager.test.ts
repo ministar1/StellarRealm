@@ -180,12 +180,14 @@ describe("SettingsManager", () => {
 		const first = SettingsManager.create(projectDir, agentDir);
 		const second = SettingsManager.create(other, agentDir);
 		first.setProjectPlugin(projectDir, "browser", false);
+		first.setProjectPlugin(projectDir, "pdf", "auto");
 		second.setProjectPlugin(other, "pdf", true);
+		second.setProjectPlugin(other, "browser", "auto");
 		await Promise.all([first.flush(), second.flush()]);
 
 		const reopened = SettingsManager.create(projectDir, agentDir);
-		expect(reopened.getProjectPlugins(projectDir)).toEqual({ browser: false });
-		expect(reopened.getProjectPlugins(other)).toEqual({ pdf: true });
+		expect(reopened.getProjectPlugins(projectDir)).toEqual({ browser: false, pdf: "auto" });
+		expect(reopened.getProjectPlugins(other)).toEqual({ pdf: true, browser: "auto" });
 	});
 
 	describe("notices", () => {

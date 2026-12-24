@@ -31,8 +31,8 @@ export const SETTINGS_DEFAULTS = {
 	enableAnalytics: false,
 	enableSkillCommands: true,
 	plugins: {
-		browser: true,
-		pdf: false,
+		browser: "auto",
+		pdf: "auto",
 	},
 	terminal: {
 		showImages: true,

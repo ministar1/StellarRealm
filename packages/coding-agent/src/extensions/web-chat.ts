@@ -14,7 +14,7 @@ export default function webChat(pi: ExtensionAPI): void {
 			);
 	});
 
-	pi.on("message_start", ({ message }, ctx) => {
+	pi.on("message_start", ({ message, inputText }, ctx) => {
 		if (message.role !== "user" || !hasWebUi() || pi.getSessionName()) return;
 		const manager = ctx.sessionManager;
 		if (
@@ -23,8 +23,10 @@ export default function webChat(pi: ExtensionAPI): void {
 				.some((e) => e.type === "session_info" || (e.type === "message" && e.message.role === "user"))
 		)
 			return;
-		const text = contentText(message.content).trim();
-		pi.setSessionName(text ? shortSessionTitle(text) : "图片");
+		// The main message can contain an expanded skill, template or file.
+		const text = inputText?.trim();
+		const hasImage = Array.isArray(message.content) && message.content.some((block) => block.type === "image");
+		pi.setSessionName(text ? shortSessionTitle(text) : hasImage ? "图片" : "新会话");
 		const model = ctx.model;
 		if (!text || !model) return;
 

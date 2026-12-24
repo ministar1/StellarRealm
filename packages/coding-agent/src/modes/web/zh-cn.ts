@@ -120,11 +120,12 @@ export const messages: Readonly<Record<string, string>> = {
 	"Block images": "屏蔽图片",
 	"Prevent images from being sent to LLM providers": "阻止向大模型服务商发送图片",
 	"Browser plugin": "本地浏览器（browser）",
-	"Test local pages and take screenshots in this project (requires trust)":
-		"在受信任的项目中操作本地网页、验证交互并截图",
+	"Auto loads the browser on demand for local web testing (requires trust)":
+		"仅受信任的项目可用。自动模式会在需要验证本地网页时加载浏览器工具。",
+	"always on": "始终开启",
 	"PDF plugin": "PDF 阅读器（pdf）",
-	"Read PDF text and inspect pages in this project (requires trust)":
-		"在受信任的项目中提取 PDF 文字、查看页面和局部细节",
+	"Auto loads the PDF reader on demand for text and page review (requires trust)":
+		"仅受信任的项目可用。自动模式会在需要提取文字或查看页面时加载 PDF 阅读器。",
 	"Skill commands": "skill 命令",
 	"Register skills as /skill:name commands": "将已加载的 skill 加入 /skill:name 命令补全",
 	"Show hardware cursor": "显示硬件光标",

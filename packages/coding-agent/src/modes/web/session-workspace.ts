@@ -69,12 +69,24 @@ export class WebSessionWorkspace {
 		return this.bindings.get(terminal)?.id ?? terminal.draft?.id;
 	}
 
-	syncProjectPlugin(source: WebTerminal, name: keyof PluginSettings, enabled: boolean): void {
+	/** The image setting is global. Background sessions may still have a cache refresh scheduled. */
+	syncBlockImages(source: SettingsManager, blocked: boolean): void {
+		for (const terminal of this.terminals) {
+			const settings = terminal.session?.settings();
+			if (settings && settings !== source) settings.setBlockImages(blocked, { persist: false });
+		}
+	}
+
+	syncProjectPlugin<K extends keyof PluginSettings>(
+		source: WebTerminal,
+		name: K,
+		mode: Required<PluginSettings>[K],
+	): void {
 		const cwd = source.cwd;
 		if (!cwd) return;
 		for (const terminal of this.terminals) {
 			if (terminal !== source && terminal.session && pathsEqual(terminal.session.manager().getCwd(), cwd)) {
-				terminal.session.syncProjectPlugin(name, enabled);
+				terminal.session.syncProjectPlugin(name, mode);
 			}
 		}
 	}

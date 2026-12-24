@@ -26,7 +26,7 @@ const WINDOWS_POWERSHELL_EXIT_SUFFIX =
 
 export const powershellToolSystemPromptContribution = {
 	snippet: "Execute PowerShell commands",
-	guidelines: ["You can inspect PI_* environment variables for current model and session details."],
+	guidelines: [],
 } as const;
 
 export type PowerShellOperations = BashOperations;
@@ -62,7 +62,6 @@ const powershellToolConfig: ShellToolConfig = {
 	shellName: "PowerShell",
 	prompt: "PS>",
 	promptSnippet: powershellToolSystemPromptContribution.snippet,
-	promptGuidelines: powershellToolSystemPromptContribution.guidelines,
 	tempFilePrefix: "pi-powershell",
 };
 
@@ -79,9 +78,6 @@ export function createPowerShellToolDefinition(
 export function createPowerShellTool(cwd: string, options?: PowerShellToolOptions): ReturnType<typeof createBashTool> {
 	const definition = createPowerShellToolDefinition(cwd, options);
 	const tool = wrapToolDefinition(definition);
-	Object.assign(tool, {
-		promptSnippet: definition.promptSnippet,
-		promptGuidelines: definition.promptGuidelines,
-	});
+	Object.assign(tool, { promptSnippet: definition.promptSnippet });
 	return tool;
 }

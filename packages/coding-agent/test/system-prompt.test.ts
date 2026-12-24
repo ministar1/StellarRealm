@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { getDocsPath, getExamplesPath, getReadmePath } from "../src/config.ts";
 import type { Skill } from "../src/core/skills.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 import { buildSystemPrompt } from "../src/core/system-prompt.ts";
@@ -15,17 +14,6 @@ const testSkill: Skill = {
 
 describe("buildSystemPrompt", () => {
 	describe("empty tools", () => {
-		test("shows (none) for empty tools list", () => {
-			const prompt = buildSystemPrompt({
-				selectedTools: [],
-				contextFiles: [],
-				skills: [],
-				cwd: process.cwd(),
-			});
-
-			expect(prompt).toContain("<tools>\n(none)\n");
-		});
-
 		test("shows file paths guideline even with no tools", () => {
 			const prompt = buildSystemPrompt({
 				selectedTools: [],
@@ -76,23 +64,15 @@ describe("buildSystemPrompt", () => {
 	});
 
 	describe("default tools", () => {
-		test("includes all default tools when snippets are provided", () => {
+		test("keeps tool snippets out of the default prompt", () => {
 			const prompt = buildSystemPrompt({
-				toolSnippets: {
-					read: "Read file contents",
-					bash: "Execute bash commands",
-					edit: "Make surgical edits",
-					write: "Create or overwrite files",
-				},
-				contextFiles: [],
-				skills: [],
+				selectedTools: ["read", "dynamic_tool"],
+				toolSnippets: { read: "Read file contents", dynamic_tool: "Run dynamic test behavior" },
 				cwd: process.cwd(),
 			});
 
-			expect(prompt).toContain("- read:");
-			expect(prompt).toContain("- bash:");
-			expect(prompt).toContain("- edit:");
-			expect(prompt).toContain("- write:");
+			expect(prompt).not.toContain("<tools>");
+			expect(prompt).not.toContain("Run dynamic test behavior");
 		});
 
 		test.each([
@@ -107,52 +87,6 @@ describe("buildSystemPrompt", () => {
 			});
 
 			expect(prompt).toContain(expected);
-		});
-
-		test("provides the package documentation and example paths independently of the working directory", () => {
-			const prompt = buildSystemPrompt({
-				contextFiles: [],
-				skills: [],
-				cwd: "/other-project",
-			});
-
-			const docs = prompt.match(/<docs>\n([\s\S]*?)\n<\/docs>/)?.[1];
-			for (const path of [
-				getReadmePath(),
-				getDocsPath(),
-				getExamplesPath(),
-				"docs/environment-variables.md",
-				"docs/mcp.md",
-			]) {
-				expect(docs).toContain(path);
-			}
-		});
-	});
-
-	describe("custom tool snippets", () => {
-		test("includes custom tools in available tools section when promptSnippet is provided", () => {
-			const prompt = buildSystemPrompt({
-				selectedTools: ["read", "dynamic_tool"],
-				toolSnippets: {
-					dynamic_tool: "Run dynamic test behavior",
-				},
-				contextFiles: [],
-				skills: [],
-				cwd: process.cwd(),
-			});
-
-			expect(prompt).toContain("- dynamic_tool: Run dynamic test behavior");
-		});
-
-		test("omits custom tools from available tools section when promptSnippet is not provided", () => {
-			const prompt = buildSystemPrompt({
-				selectedTools: ["read", "dynamic_tool"],
-				contextFiles: [],
-				skills: [],
-				cwd: process.cwd(),
-			});
-
-			expect(prompt).not.toContain("dynamic_tool");
 		});
 	});
 
@@ -222,18 +156,15 @@ describe("buildSystemPrompt", () => {
 			buildSystemPrompt({
 				selectedTools: ["read", "bash", "run"],
 				hiddenTools,
-				toolSnippets: { read: "Read files", bash: "Run commands", run: "Run a task" },
 				toolGuidelines: { read: ["Use read for files."], run: ["Prefer run."] },
 				contextFiles: [],
 				skills: [testSkill],
 				cwd: process.cwd(),
 			});
 
-		test("leaves hidden tools out of the tool list and rules", () => {
+		test("leaves hidden tools out of the rules", () => {
 			const prompt = build(["read", "bash"]);
 
-			expect(prompt).toContain("<tools>\n- run: Run a task\n");
-			expect(prompt).not.toContain("- read: ");
 			expect(prompt).not.toContain("Use read for files.");
 			expect(prompt).not.toContain("Use bash for file operations");
 			expect(prompt).toContain("- Prefer run.");

@@ -580,10 +580,7 @@ const UPDATE_SUMMARIZATION_PROMPT = `The messages above are NEW conversation mes
 
 ${UPDATE_SUMMARIZATION_INSTRUCTIONS}`;
 
-/**
- * Returns an error message when a summarization response cannot safely be persisted.
- * A length stop contains partial text and must not become a session checkpoint.
- */
+/** Validate each summary before adding file lists or joining split-turn summaries. */
 export function getSummarizationFailure(response: AssistantMessage, label: string): string | undefined {
 	if (response.stopReason === "error") {
 		return `${label} failed: ${response.errorMessage || "Unknown error"}`;
@@ -591,6 +588,10 @@ export function getSummarizationFailure(response: AssistantMessage, label: strin
 	if (response.stopReason === "length") {
 		return `${label} failed: generation hit the token cap and the summary is incomplete`;
 	}
+	if (response.content.some((block) => block.type === "toolCall")) {
+		return `${label} attempted to call a tool`;
+	}
+	if (!contentText(response.content).trim()) return `${label} was empty`;
 	return undefined;
 }
 
@@ -745,13 +746,7 @@ export async function generateSummaryWithUsage(
 	if (failure) {
 		throw new Error(failure);
 	}
-	if (response.content.some((block) => block.type === "toolCall")) {
-		throw new Error("Summarization attempted to call a tool");
-	}
-
-	const textContent = contentText(response.content);
-
-	return { text: textContent, usage: response.usage };
+	return { text: contentText(response.content), usage: response.usage };
 }
 
 // ============================================================================
@@ -1095,10 +1090,6 @@ async function generateTurnPrefixSummary(
 	if (failure) {
 		throw new Error(failure);
 	}
-	if (response.content.some((block) => block.type === "toolCall")) {
-		throw new Error("Turn prefix summarization attempted to call a tool");
-	}
-
 	return {
 		text: contentText(response.content),
 		usage: response.usage,

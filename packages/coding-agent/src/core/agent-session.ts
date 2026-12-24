@@ -59,6 +59,13 @@ import {
 	resetApiProviders,
 	streamSimple,
 } from "@earendil-works/pi-ai/compat";
+import {
+	getBundledPreviewTool,
+	previewDiscoveryHints,
+	previewSkillPath,
+	previewSkillTools,
+	previewToolNames,
+} from "../extensions/visual-preview/skills.ts";
 import { getThemeByName, resolveThemeSetting, theme } from "../modes/interactive/theme/theme.ts";
 import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { processImage } from "../utils/image-process.ts";
@@ -204,6 +211,33 @@ export function parseSkillBlock(text: string): ParsedSkillBlock | null {
 	};
 }
 
+/** The other preview plugin may have enabled tool_search even while this tool was always on. */
+function wasPreviewLoaded(branch: readonly SessionEntry[], name: string): boolean {
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i];
+		if (entry.type !== "message") continue;
+		const message = entry.message;
+		if (message.role === "system" && message.toolsRemoved?.some((tool) => tool.name === name)) return false;
+		if (message.role === "toolResult" && message.toolName === "tool_search") {
+			const data = message.details;
+			if (
+				data &&
+				typeof data === "object" &&
+				"loaded" in data &&
+				Array.isArray(data.loaded) &&
+				data.loaded.includes(name)
+			)
+				return true;
+		}
+		if (message.role === "user") {
+			const skill = parseSkillBlock(contentText(message.content, ""));
+			if (skill && previewSkillTools.get(skill.name) === name && skill.location === previewSkillPath(skill.name))
+				return true;
+		}
+	}
+	return false;
+}
+
 /** Tool execution events of calls a tool made through `ctx.executeTool()` carry `parentToolCallId`. */
 type WithParentToolCallId<E> = E extends {
 	type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end";
@@ -329,9 +363,12 @@ export interface ExtensionBindings {
 
 export type QueuedInputDisposition = "handled" | "queued";
 export type PromptDisposition = QueuedInputDisposition | "started";
+type RunTrigger = BeforeAgentStartTrigger & { inputText?: string };
 
 /** Options for AgentSession.prompt() */
 export interface PromptOptions {
+	/** User-entered text when the caller has added attachment paths or file contents to the prompt. */
+	inputText?: string;
 	/** Whether to dispatch extension commands and expand skill commands and prompt templates (default: true) */
 	expandPromptTemplates?: boolean;
 	/** Image attachments */
@@ -433,6 +470,8 @@ export class AgentSession {
 	private _followUpMessages: string[] = [];
 	/** Queued user messages whose images are normalized when they are delivered. */
 	private _queuedMessagesWithImages = new WeakSet<AgentMessage>();
+	/** Deliver unexpanded input once with message_start, without persisting it or sending it to the provider. */
+	private _inputTexts = new WeakMap<AgentMessage, string>();
 	/** Messages queued to be included with the next user prompt as context ("asides"). */
 	private _pendingNextTurnMessages: CustomMessage[] = [];
 	/** Context-only custom messages queued during a run, flushed once the current turn's tool results are in. */
@@ -508,6 +547,7 @@ export class AgentSession {
 
 	private _modelRuntime: ModelRuntime;
 	private _cacheWarmer?: Pick<CacheWarmer, "cancel" | "status" | "onAgentSettled" | "onModeChanged" | "onWarmed">;
+	private _unsubscribeBlockImages?: () => void;
 
 	// Tool registry for extension getTools/setTools
 	private _toolRegistry: Map<string, AgentTool> = new Map();
@@ -532,10 +572,6 @@ export class AgentSession {
 		this._customTools = config.customTools ?? [];
 		this._cwd = config.cwd;
 		this._modelRuntime = config.modelRuntime;
-		this._cacheWarmer = config.cacheWarmer;
-		if (this._cacheWarmer) {
-			this._cacheWarmer.onWarmed = (entry) => this._emit({ type: "entry_appended", entry });
-		}
 		this._extensionRunnerRef = config.extensionRunnerRef;
 		this._initialActiveToolNames = config.initialActiveToolNames;
 		this._usesDefaultTools = config.usesDefaultTools ?? false;
@@ -561,6 +597,12 @@ export class AgentSession {
 
 		this._buildRuntime({ activeToolNames: this._initialActiveToolNames });
 		if (this._usesDefaultTools) this._restoreToolsFromTranscript(this._defaultToolModifiers);
+		this._cacheWarmer = config.cacheWarmer;
+		if (this._cacheWarmer) {
+			this._cacheWarmer.onWarmed = (entry) => this._emit({ type: "entry_appended", entry });
+			// Warming replays an already converted request, bypassing the current image filter.
+			this._unsubscribeBlockImages = this.settingsManager.onBlockImagesChange(() => this._cacheWarmer?.cancel());
+		}
 	}
 
 	get modelRuntime(): ModelRuntime {
@@ -897,15 +939,19 @@ export class AgentSession {
 	 * Fold them for the request if a disabled plugin was previously present, without editing history.
 	 */
 	private _projectPluginChanges(messages: AgentMessage[]): AgentMessage[] {
-		const stale = messages.some(
-			(message) =>
-				message.role === "system" &&
-				message.toolsAdded?.some(
-					({ name }) =>
-						(name === "browser" || name === "pdf" || name === "screenshot_web" || name === "preview_pdf") &&
-						!this._toolRegistry.has(name),
-				),
-		);
+		const active = this.getActiveToolNames();
+		const staleHints = previewToolNames
+			.filter((name) => !this._isDeferredPreview(name))
+			.map((name) => previewDiscoveryHints[name]);
+		const stale = messages.some((message) => {
+			if (message.role !== "system") return false;
+			if (staleHints.some((hint) => message.sections?.rules?.includes(hint))) return true;
+			return message.toolsAdded?.some(
+				({ name }) =>
+					((name === "browser" || name === "pdf") && !active.includes(name)) ||
+					((name === "screenshot_web" || name === "preview_pdf") && !this._toolRegistry.has(name)),
+			);
+		});
 		if (!stale) return messages;
 		const head = getCurrentSystemMessage(messages);
 		return head ? [head, ...messages.filter((message) => message.role !== "system")] : messages;
@@ -1455,6 +1501,10 @@ export class AgentSession {
 				type: "message_start",
 				message: event.message,
 			};
+			if (event.message.role === "user") {
+				extensionEvent.inputText = this._inputTexts.get(event.message);
+				this._inputTexts.delete(event.message);
+			}
 			await this._extensionRunner.emit(extensionEvent);
 		} else if (event.type === "message_update") {
 			const extensionEvent: MessageUpdateEvent = {
@@ -1558,6 +1608,8 @@ export class AgentSession {
 		this._disconnectFromAgent();
 		this._eventListeners = [];
 		if (this._cacheWarmer) {
+			this._unsubscribeBlockImages?.();
+			this._unsubscribeBlockImages = undefined;
 			this._cacheWarmer.onWarmed = undefined;
 			this._cacheWarmer.cancel();
 		}
@@ -1590,8 +1642,12 @@ export class AgentSession {
 	}
 
 	/** Rebuild the tools and prompt in place, preserving unrelated tools and the conversation. */
-	setProjectPlugin(name: keyof PluginSettings, enabled: boolean, options?: { persist?: boolean }): void {
-		this.settingsManager.setProjectPlugin(this._cwd, name, enabled, options);
+	setProjectPlugin<K extends keyof PluginSettings>(
+		name: K,
+		mode: Required<PluginSettings>[K],
+		options?: { persist?: boolean },
+	): void {
+		this.settingsManager.setProjectPlugin(this._cwd, name, mode, options);
 		this._cacheWarmer?.cancel();
 		this._refreshToolRegistry();
 	}
@@ -1716,6 +1772,20 @@ export class AgentSession {
 
 	private _getToolExposure(name: string): ToolExposure {
 		return this._toolDefinitions.get(name)?.definition.exposure ?? "direct";
+	}
+
+	private _isDeferredPreview(name: string): boolean {
+		const tool = this._toolDefinitions.get(name);
+		return tool?.sourceInfo.path === "builtin:visual-preview" && tool.definition.exposure === "deferred";
+	}
+
+	/** Leave explicitly selected search tools and other deferred extensions alone. */
+	private _canDropPreviewSearch(): boolean {
+		return (
+			this._toolDefinitions.get("tool_search")?.sourceInfo.path === "builtin:tool-search" &&
+			!this._initialActiveToolNames?.includes("tool_search") &&
+			![...this._toolDefinitions.values()].some(({ definition }) => definition.exposure === "deferred")
+		);
 	}
 
 	/**
@@ -1870,7 +1940,6 @@ export class AgentSession {
 		const toolSnippets: Record<string, string> = {};
 		for (const name of this._toolRegistry.keys()) {
 			const snippet = this._toolPromptSnippets.get(name);
-			// Tools without a snippet are not listed.
 			if (snippet) toolSnippets[name] = snippet;
 		}
 
@@ -1892,6 +1961,20 @@ export class AgentSession {
 			toolSnippets,
 			toolGuidelines: Object.fromEntries(this._toolPromptGuidelines),
 		});
+		this._syncPreviewHints(this._baseSystemPromptOptions);
+	}
+
+	/** A search can activate a preview tool between two requests in the same run. */
+	private _syncPreviewHints(options: NormalizedBuildSystemPromptOptions): void {
+		const rules = options.toolGuidelines.tool_search ?? [];
+		const waiting = previewToolNames.filter(
+			(name) => this._isDeferredPreview(name) && !options.selectedTools.includes(name),
+		);
+		if (!waiting.length && !rules.length) return;
+		options.toolGuidelines.tool_search = [
+			...rules.filter((rule) => !previewToolNames.some((name) => previewDiscoveryHints[name] === rule)),
+			...waiting.map((name) => previewDiscoveryHints[name]),
+		];
 	}
 
 	/**
@@ -1909,8 +1992,9 @@ export class AgentSession {
 		messages: AgentMessage[] = this.agent.state.messages,
 	): SystemMessage | undefined {
 		options.selectedTools = this._applyToolLoadout(options.selectedTools).map((tool) => tool.name);
-		// The tool list and rules must match the declarations the request carries.
+		// The rules must match the declarations the request carries.
 		options.hiddenTools = [...this._hiddenDeclarations];
+		this._syncPreviewHints(options);
 		const sections = diffSystemPromptSections(
 			getCurrentSystemMessage(messages)?.sections ?? {},
 			buildSystemPromptSections(options),
@@ -1981,11 +2065,17 @@ export class AgentSession {
 		this._restoredToolNames.clear();
 		// All system messages on the branch, including those before a compaction. Compaction snapshots
 		// are derived from these, so replaying them gives the current loadout.
-		const systemMessages = this.sessionManager
-			.getBranch()
-			.flatMap((entry) => (entry.type === "message" && entry.message.role === "system" ? [entry.message] : []));
-		// No recorded loadout: keep the current tools.
-		if (systemMessages.length === 0) return;
+		const branch = this.sessionManager.getBranch();
+		const systemMessages = branch.flatMap((entry) =>
+			entry.type === "message" && entry.message.role === "system" ? [entry.message] : [],
+		);
+		// An empty branch has not discovered any on-demand preview tools yet.
+		if (systemMessages.length === 0) {
+			const active = this.getActiveToolNames();
+			const kept = active.filter((name) => !this._isDeferredPreview(name));
+			if (kept.length !== active.length) this._setActiveTools(kept);
+			return;
+		}
 		// Tools the branch ever added or removed. Removed tools stay inactive.
 		const mentioned = new Set(
 			systemMessages
@@ -1995,12 +2085,27 @@ export class AgentSession {
 		const migratePdf =
 			this._toolDefinitions.get("pdf")?.sourceInfo.path === "builtin:visual-preview" &&
 			!this._toolDefinitions.has("preview_pdf");
-		const recorded = getCurrentTools(systemMessages).flatMap(({ name }) => {
+		let recorded = getCurrentTools(systemMessages).flatMap(({ name }) => {
 			if (!migratePdf || name !== "preview_pdf") return [name];
 			// Once a branch has used the new name, its explicit choice takes precedence.
 			return mentioned.has("pdf") ? [] : ["pdf"];
 		});
 		if (migratePdf && mentioned.has("preview_pdf")) mentioned.add("pdf");
+		// A different session may have changed this project's preview modes since the branch ran.
+		if (previewToolNames.some((name) => this._isDeferredPreview(name))) {
+			recorded = recorded.filter((name) => !this._isDeferredPreview(name) || wasPreviewLoaded(branch, name));
+			if (!recorded.includes("tool_search")) mentioned.delete("tool_search");
+		} else if (
+			recorded.includes("tool_search") &&
+			this._canDropPreviewSearch() &&
+			previewToolNames.some(
+				(name) =>
+					recorded.includes(name) ||
+					systemMessages.some((m) => m.sections?.rules?.includes(previewDiscoveryHints[name])),
+			)
+		) {
+			recorded = recorded.filter((name) => name !== "tool_search");
+		}
 		if (
 			mentioned.has("screenshot_web") &&
 			!recorded.includes("screenshot_web") &&
@@ -2010,9 +2115,9 @@ export class AgentSession {
 		}
 		// An explicit project plugin opt-in also applies to sessions saved while that plugin was off.
 		const plugins = this.settingsManager.getProjectPlugins(this._cwd);
-		for (const name of ["browser", "pdf"] as const) {
+		for (const name of previewToolNames) {
 			if (
-				plugins[name] &&
+				plugins[name] === true &&
 				!recorded.includes(name) &&
 				this._toolDefinitions.get(name)?.sourceInfo.path === "builtin:visual-preview"
 			) {
@@ -2048,7 +2153,7 @@ export class AgentSession {
 	 * starting another, and an abort requested meanwhile aborts the run as soon as it exists.
 	 * @param onStarted Called once the run's messages are prepared, before the first request.
 	 */
-	private async _startRun(trigger: BeforeAgentStartTrigger, onStarted?: () => void): Promise<void> {
+	private async _startRun(trigger: RunTrigger, onStarted?: () => void): Promise<void> {
 		this._isAgentRunActive = true;
 		this._agentRunAbortRequested = false;
 		let messages: AgentMessage[];
@@ -2101,7 +2206,7 @@ export class AgentSession {
 	 * message followed by pending nextTurn messages (consumed here) and handler messages, with a
 	 * system patch first when the prompt changed.
 	 */
-	private async _prepareRun(trigger: BeforeAgentStartTrigger): Promise<AgentMessage[]> {
+	private async _prepareRun({ inputText, ...trigger }: RunTrigger): Promise<AgentMessage[]> {
 		// Check if we need to compact before sending (catches aborted responses).
 		// The starting message is sent below, so do not call agent.continue() here.
 		const lastAssistant = this._findLastAssistantMessage();
@@ -2128,11 +2233,13 @@ export class AgentSession {
 			const normalized = await this._normalizePromptImages(trigger.images);
 			const text =
 				normalized.hints.length > 0 ? `${trigger.prompt}\n\n${normalized.hints.join("\n")}` : trigger.prompt;
-			messages.push({
+			const message: UserMessage = {
 				role: "user",
 				content: [{ type: "text", text }, ...normalized.images],
 				timestamp: Date.now(),
-			});
+			};
+			this._inputTexts.set(message, inputText ?? trigger.prompt);
+			messages.push(message);
 		}
 		// Inject any pending "nextTurn" messages as context alongside the starting message
 		messages.push(...this._pendingNextTurnMessages);
@@ -2294,7 +2401,7 @@ export class AgentSession {
 		// Reserve the context through async input hooks and auth checks so tree navigation cannot
 		// start meanwhile (#9154). _startRun marks the run active synchronously, so there is no gap.
 		this._promptPreflightCount++;
-		let trigger: BeforeAgentStartTrigger | undefined;
+		let trigger: RunTrigger | undefined;
 		try {
 			trigger = await this._preparePrompt(text, options);
 		} finally {
@@ -2307,7 +2414,7 @@ export class AgentSession {
 	 * Run input hooks, expand templates, queue while streaming, and validate model and auth.
 	 * Returns the run trigger, or undefined when the prompt was handled or queued.
 	 */
-	private async _preparePrompt(text: string, options?: PromptOptions): Promise<BeforeAgentStartTrigger | undefined> {
+	private async _preparePrompt(text: string, options?: PromptOptions): Promise<RunTrigger | undefined> {
 		const expandPromptTemplates = options?.expandPromptTemplates ?? true;
 		const preflightResult = options?.preflightResult;
 
@@ -2323,6 +2430,8 @@ export class AgentSession {
 			return undefined;
 		}
 		const { text: currentText, images: currentImages } = processedInput;
+		// Respect input hooks that may have redacted the original text.
+		const inputText = currentText === text ? (options?.inputText ?? text) : currentText;
 
 		// Expand skill commands (/skill:name args) and prompt templates (/template args)
 		let expandedText = currentText;
@@ -2339,9 +2448,9 @@ export class AgentSession {
 				);
 			}
 			if (options.streamingBehavior === "followUp") {
-				await this._queueFollowUp(expandedText, currentImages);
+				await this._queueFollowUp(expandedText, currentImages, inputText);
 			} else {
-				await this._queueSteer(expandedText, currentImages);
+				await this._queueSteer(expandedText, currentImages, inputText);
 			}
 			preflightResult?.("queued");
 			return undefined;
@@ -2367,7 +2476,7 @@ export class AgentSession {
 			throw new Error(formatNoApiKeyFoundMessage(this.model.provider));
 		}
 
-		return { messageType: "user", prompt: expandedText, images: currentImages };
+		return { messageType: "user", prompt: expandedText, images: currentImages, inputText };
 	}
 
 	/**
@@ -2416,6 +2525,10 @@ export class AgentSession {
 
 		try {
 			const content = readFileSync(skill.filePath, "utf-8");
+			const preview = getBundledPreviewTool(skill);
+			if (preview && this._isDeferredPreview(preview) && !this.getActiveToolNames().includes(preview)) {
+				this.setActiveToolsByName([...this.getActiveToolNames(), preview]);
+			}
 			const body = stripFrontmatter(content).trim();
 			const skillBlock = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
 			return args ? `${skillBlock}\n\n${args}` : skillBlock;
@@ -2452,9 +2565,9 @@ export class AgentSession {
 		expandedText = expandPromptTemplate(expandedText, [...this.promptTemplates]);
 
 		if (behavior === "steer") {
-			await this._queueSteer(expandedText, processedInput.images);
+			await this._queueSteer(expandedText, processedInput.images, processedInput.text);
 		} else {
-			await this._queueFollowUp(expandedText, processedInput.images);
+			await this._queueFollowUp(expandedText, processedInput.images, processedInput.text);
 		}
 		return "queued";
 	}
@@ -2495,7 +2608,7 @@ export class AgentSession {
 	/**
 	 * Internal: Queue a steering message (already expanded, no extension command check).
 	 */
-	private async _queueSteer(text: string, images?: ImageContent[]): Promise<void> {
+	private async _queueSteer(text: string, images: ImageContent[] | undefined, inputText: string): Promise<void> {
 		this._steeringMessages.push(text);
 		this._emitQueueUpdate();
 		const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
@@ -2503,6 +2616,7 @@ export class AgentSession {
 			content.push(...images);
 		}
 		const message: AgentMessage = { role: "user", content, timestamp: Date.now() };
+		this._inputTexts.set(message, inputText);
 		if (images?.length) this._queuedMessagesWithImages.add(message);
 		this.agent.steer(message);
 	}
@@ -2510,7 +2624,7 @@ export class AgentSession {
 	/**
 	 * Internal: Queue a follow-up message (already expanded, no extension command check).
 	 */
-	private async _queueFollowUp(text: string, images?: ImageContent[]): Promise<void> {
+	private async _queueFollowUp(text: string, images: ImageContent[] | undefined, inputText: string): Promise<void> {
 		this._followUpMessages.push(text);
 		this._emitQueueUpdate();
 		const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
@@ -2518,6 +2632,7 @@ export class AgentSession {
 			content.push(...images);
 		}
 		const message: AgentMessage = { role: "user", content, timestamp: Date.now() };
+		this._inputTexts.set(message, inputText);
 		if (images?.length) this._queuedMessagesWithImages.add(message);
 		this.agent.followUp(message);
 	}
@@ -3757,12 +3872,16 @@ export class AgentSession {
 	}
 
 	private _refreshToolRegistry(activeToolNames = this.getActiveToolNames()): void {
+		const previouslyDeferred = previewToolNames.filter((name) => this._isDeferredPreview(name));
 		// Tools that were already activated on registration. A tool whose exposure changes to
 		// `direct` or `model-only` (for example from `hidden`) is activated like a new tool.
 		const previousActivatedOnRegistration = new Set(
 			[...this._toolRegistry.keys()].filter((name) => this._isActivatedOnRegistration(name)),
 		);
 		const allowedTools = this._allowedTools;
+		const plugins = this.settingsManager.getProjectPlugins(this._cwd);
+		const configured = this.settingsManager.getSettings().defaultTools;
+		const modifiers = [...(Array.isArray(configured) ? configured : []), ...this._defaultToolModifiers];
 
 		const registeredTools = this._extensionRunner.getAllRegisteredTools();
 		const allCustomTools = [
@@ -3779,11 +3898,9 @@ export class AgentSession {
 			// Preserve exclusions for both renames. Only PDF kept the same permissions:
 			// an old screenshot allowlist entry must never grant browser interaction.
 			const legacy = name === "pdf" ? "preview_pdf" : "screenshot_web";
-			const enabled = this.settingsManager.getProjectPlugins(this._cwd)[name];
-			if (enabled === false || this._excludedTools?.(name) || this._excludedTools?.(legacy)) return false;
+			if (!this.settingsManager.isProjectTrusted()) return false;
+			if (plugins[name] === false || this._excludedTools?.(name) || this._excludedTools?.(legacy)) return false;
 			if (allowedTools) return allowedTools(name) || (name === "pdf" && allowedTools(legacy));
-			const configured = this.settingsManager.getSettings().defaultTools;
-			const modifiers = [...(Array.isArray(configured) ? configured : []), ...this._defaultToolModifiers];
 			const modifier = modifiers.findLast(
 				(entry) =>
 					entry === `-${legacy}` ||
@@ -3791,9 +3908,7 @@ export class AgentSession {
 					entry === `+${name}` ||
 					(name === "pdf" && entry === `+${legacy}`),
 			);
-			if (modifier) return modifier.startsWith("+");
-			if (modifiers.includes(name) || (name === "pdf" && modifiers.includes(legacy))) return true;
-			return enabled ?? SETTINGS_DEFAULTS.plugins[name];
+			return !modifier || modifier.startsWith("+");
 		});
 		const definitionRegistry = new Map<string, ToolDefinitionEntry>(
 			Array.from(this._baseToolDefinitions.entries())
@@ -3813,6 +3928,26 @@ export class AgentSession {
 			});
 		}
 		this._toolDefinitions = definitionRegistry;
+		// Explicit preview selections stay direct, as do SDK sessions without tool_search.
+		const search = definitionRegistry.get("tool_search");
+		const selected = applyToolModifiers(
+			this.settingsManager.getDefaultTools() ?? DEFAULT_TOOL_NAMES,
+			this._defaultToolModifiers,
+		);
+		if (
+			!allowedTools &&
+			search?.definition.reachesTools &&
+			this._isDeclarable("tool_search") &&
+			modifiers.findLast((entry) => entry === "-tool_search" || entry === "+tool_search") !== "-tool_search"
+		) {
+			for (const name of previewToolNames) {
+				const tool = definitionRegistry.get(name);
+				if (tool?.sourceInfo.path !== "builtin:visual-preview") continue;
+				if ((plugins[name] ?? SETTINGS_DEFAULTS.plugins[name]) !== "auto") continue;
+				if (selected.includes(name) || (name === "pdf" && selected.includes("preview_pdf"))) continue;
+				tool.definition = { ...tool.definition, exposure: "deferred" };
+			}
+		}
 		this._toolPromptSnippets = new Map(
 			Array.from(definitionRegistry.values())
 				.map(({ definition }) => {
@@ -3849,7 +3984,15 @@ export class AgentSession {
 		}
 		this._toolRegistry = toolRegistry;
 
-		const nextActiveToolNames = activeToolNames.filter((name) => this._isAllowedTool(name));
+		// Only plugins entering Auto start discovery again. Keep the other plugin's current loadout.
+		const reset = new Set<string>(
+			previewToolNames.filter((name) => this._isDeferredPreview(name) && !previouslyDeferred.includes(name)),
+		);
+		if (previouslyDeferred.length && !selected.includes("tool_search") && this._canDropPreviewSearch()) {
+			reset.add("tool_search");
+		}
+		for (const name of reset) this._pendingToolNames.delete(name);
+		const nextActiveToolNames = activeToolNames.filter((name) => !reset.has(name) && this._isAllowedTool(name));
 
 		if (allowedTools) {
 			for (const toolName of this._toolRegistry.keys()) {
@@ -3882,6 +4025,7 @@ export class AgentSession {
 
 	/** Whether registering the tool activates it, which declares it to the model. */
 	private _isActivatedOnRegistration(name: string): boolean {
+		if (name === "tool_search" && previewToolNames.some((tool) => this._isDeferredPreview(tool))) return true;
 		return this._isDeclarable(name) && this._toolDefinitions.get(name)?.definition.defaultActive !== false;
 	}
 

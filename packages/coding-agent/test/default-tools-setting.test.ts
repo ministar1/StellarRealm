@@ -66,8 +66,7 @@ describe("defaultTools setting", () => {
 				.sort(),
 		).toEqual(["bash", "edit", "find", "grep", "ls", "powershell", "read", "write"]);
 		expect(session.getActiveToolNames()).toEqual(["grep", "find"]);
-		expect(session.systemPrompt).toContain("- grep:");
-		expect(session.systemPrompt).not.toContain("- read:");
+		expect(session.systemPrompt).not.toContain("Use read to examine files");
 		session.dispose();
 	});
 
@@ -75,8 +74,7 @@ describe("defaultTools setting", () => {
 		const session = await createSession(["read", "powershell", "edit", "write"]);
 
 		expect(session.getActiveToolNames()).toEqual(["read", "powershell", "edit", "write"]);
-		expect(session.systemPrompt).toContain("- powershell: Execute PowerShell commands");
-		expect(session.systemPrompt).not.toContain("- bash:");
+		expect(session.systemPrompt).toContain("Use PowerShell for file operations");
 		session.dispose();
 	});
 
@@ -379,7 +377,7 @@ describe("defaultTools setting", () => {
 		});
 
 		it.each([
-			{ removed: "screenshot_web", remaining: ["read"] },
+			{ removed: "screenshot_web", remaining: ["read", "pdf"] },
 			{ removed: "preview_pdf", remaining: ["read", "browser"] },
 		])("preserves a legacy session's removal of $removed across reload", async ({ removed, remaining }) => {
 			const manager = createRecordedSession(["read", "screenshot_web", "preview_pdf"]);

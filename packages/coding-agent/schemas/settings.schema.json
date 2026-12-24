@@ -40,14 +40,30 @@
           "type": "object",
           "properties": {
             "browser": {
-              "type": "boolean",
-              "description": "Enable the built-in local browser.",
-              "default": true
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "auto"
+                },
+                {
+                  "type": "boolean"
+                }
+              ],
+              "description": "Load the local browser on demand (auto), always (true), or never (false).",
+              "default": "auto"
             },
             "pdf": {
-              "type": "boolean",
-              "description": "Enable the built-in PDF reader.",
-              "default": false
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "auto"
+                },
+                {
+                  "type": "boolean"
+                }
+              ],
+              "description": "Load the PDF reader on demand (auto), always (true), or never (false).",
+              "default": "auto"
             }
           },
           "description": "Built-in plugins for one working directory."

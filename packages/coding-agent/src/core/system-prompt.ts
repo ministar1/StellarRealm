@@ -3,7 +3,6 @@
  */
 
 import { getSystemMessageText } from "@earendil-works/pi-ai";
-import { getDocsPath, getExamplesPath, getReadmePath } from "../config.ts";
 import { filterPreviewSkills } from "../extensions/visual-preview/skills.ts";
 import { DEFAULT_TOOL_NAMES } from "./settings-manager.ts";
 import { formatSkillsForPrompt, type Skill } from "./skills.ts";
@@ -17,10 +16,10 @@ export interface BuildSystemPromptOptions {
 	selectedTools?: string[];
 	/**
 	 * Selected tools whose declarations requests leave out (`prepareLoadout` hidden declarations).
-	 * They are reachable only through another tool, so the tool list and rules leave them out too.
+	 * They are reachable only through another tool, so the default rules leave them out too.
 	 */
 	hiddenTools?: string[];
-	/** Optional one-line tool snippets keyed by tool name. */
+	/** One-line tool snippets for extensions. The default prompt relies on tool declarations. */
 	toolSnippets?: Record<string, string>;
 	/** Guideline bullets contributed by each tool, keyed by tool name. */
 	toolGuidelines?: Record<string, string[]>;
@@ -133,7 +132,6 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		customPrompt,
 		selectedTools,
 		hiddenTools,
-		toolSnippets,
 		toolGuidelines,
 		promptGuidelines,
 		appendSystemPrompt,
@@ -156,17 +154,7 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 	} else {
 		promptSections.preamble =
 			"You are StellarRealm, a coding assistant. Help users inspect files, run commands, and modify code.";
-		const visibleTools = declaredTools.filter((name) => !!toolSnippets[name]);
-		const tools =
-			visibleTools.length > 0 ? visibleTools.map((name) => `- ${name}: ${toolSnippets[name]}`).join("\n") : "(none)";
-		promptSections.tools = `${tools}\n\nAdditional tools may be available.`;
 		promptSections.rules = buildRules(declaredTools, toolGuidelines, promptGuidelines);
-		promptSections.docs = `For tasks about Pi itself, start with the relevant section and closest example. Follow related references for affected contracts, lifecycle or compatibility.
-- Main documentation: ${getReadmePath()}
-- Resolve docs/ paths under ${getDocsPath()} and examples/ paths under ${getExamplesPath()}, regardless of the working directory.
-- Extensions: docs/extensions.md and examples/extensions/. SDK: docs/sdk.md and examples/sdk/.
-- Customization: docs/themes.md, docs/skills.md, docs/prompt-templates.md, docs/tui.md, docs/keybindings.md, docs/packages.md.
-- Configuration: docs/custom-provider.md, docs/models.md, docs/environment-variables.md, docs/mcp.md. Scripts, classifiers and image models: docs/codemode.md.`;
 	}
 
 	if (appendSystemPrompt) promptSections.addendum = appendSystemPrompt;

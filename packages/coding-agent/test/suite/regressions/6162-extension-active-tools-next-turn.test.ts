@@ -22,7 +22,7 @@ function registerSwitchTools(pi: ExtensionAPI): void {
 		name: "switch_tools",
 		label: "Switch Tools",
 		description: "Switch the active extension tool set",
-		promptSnippet: "Switch to the next extension tool",
+		promptGuidelines: ["Switch to the next extension tool."],
 		parameters: Type.Object({}),
 		execute: async () => {
 			pi.setActiveTools(["after_switch"]);
@@ -33,7 +33,7 @@ function registerSwitchTools(pi: ExtensionAPI): void {
 		name: "after_switch",
 		label: "After Switch",
 		description: "Tool that should be available after switching",
-		promptSnippet: "Run after the active tool set changes",
+		promptGuidelines: ["Run after the active tool set changes."],
 		parameters: Type.Object({}),
 		execute: async () => ({ content: [{ type: "text", text: "after" }], details: {} }),
 	});
@@ -92,7 +92,9 @@ describe("extension active tools next-turn refresh", () => {
 			await harness.session.prompt("start");
 
 			expect(providerPrompts).toHaveLength(2);
-			expect(providerPrompts[0]).not.toBe(providerPrompts[1]);
+			expect(providerPrompts[0]).toContain("Switch to the next extension tool.");
+			expect(providerPrompts[1]).toContain("Run after the active tool set changes.");
+			expect(providerPrompts[1]).not.toContain("Switch to the next extension tool.");
 			expect(sessionPrompts).toEqual(providerPrompts);
 		} finally {
 			harness.cleanup();

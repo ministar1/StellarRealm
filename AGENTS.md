@@ -35,10 +35,17 @@ StellarRealm 是基于 pi 独立维护的个人 coding agent。不向上游提�
 
 ## 按需阅读
 
-按任务查相关章节、源码和示例。历史决策、旧切片和规划仅作背景。HTML 教程有同目录 `book.md` 时优先读 Markdown。
+按任务查相关章节和源码，优先参考最接近的示例。涉及接口契约、生命周期或兼容性时，沿文档链接核对相关约定。历史决策、旧切片和规划仅作背景。HTML 教程有同目录 `book.md` 时优先读 Markdown。
 
 | 任务 | 入口 |
 | --- | --- |
+| coding-agent 概览 | [使用与开发入口](packages/coding-agent/README.md)、[运行机制](packages/coding-agent/docs/how-pi-works.md) |
+| 扩展开发 | [扩展接口](packages/coding-agent/docs/extensions.md)、[扩展示例](packages/coding-agent/examples/extensions/) |
+| SDK 与会话管理 | [SDK 指南](packages/coding-agent/docs/sdk.md)、[SDK 示例](packages/coding-agent/examples/sdk/) |
+| 自定义工作流 | [Skills](packages/coding-agent/docs/skills.md)、[提示词模板](packages/coding-agent/docs/prompt-templates.md)、[Pi 包](packages/coding-agent/docs/packages.md) |
+| 终端界面 | [TUI 组件](packages/coding-agent/docs/tui.md)、[主题](packages/coding-agent/docs/themes.md)、[快捷键](packages/coding-agent/docs/keybindings.md) |
+| 模型与供应商配置 | [模型配置](packages/coding-agent/docs/models.md)、[自定义供应商](packages/coding-agent/docs/custom-provider.md)、[环境变量](packages/coding-agent/docs/environment-variables.md) |
+| 工具集成与脚本 | [MCP](packages/coding-agent/docs/mcp.md)、[Codemode 脚本、分类器与图像模型](packages/coding-agent/docs/codemode.md) |
 | sr 桌面网页 | [启动与会话](apps/p2/README.md) |
 | Chord | [功能映射](packages/chord/docs/slices.md#feature-map) → [设计对应章节](packages/chord/docs/design.md)及相关模块 README |
 | 新增供应商 | [接入指南](.pi/skills/add-llm-provider.md) |

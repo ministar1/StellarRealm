@@ -134,15 +134,28 @@ describe("blockImages setting", () => {
 			expect(result.text).toContain("[Image converted from image/bmp to image/png.]");
 		});
 
-		it("should process text files normally", async () => {
-			// Create test text file
+		it("inlines UTF-8 text across chunk boundaries and strips only its initial BOM", async () => {
 			const textPath = join(testDir, "test.txt");
-			writeFileSync(textPath, "Hello, world!");
+			const content = `${"a".repeat(65532)}中文\uFEFF`;
+			writeFileSync(textPath, `\uFEFF${content}`);
 
 			const result = await processFileArguments([textPath]);
 
 			expect(result.images).toHaveLength(0);
-			expect(result.text).toContain("Hello, world!");
+			expect(result.text).toContain(`\n${content}\n`);
+		});
+
+		it("references binary attachments without inlining their payloads", async () => {
+			const paths = ["%PDF-1.7", "PK\x03\x04", "\0asm", "\xff"].map((header, index) => {
+				const path = join(testDir, `attachment-${index}`);
+				writeFileSync(path, `${header}payload`, "latin1");
+				return path;
+			});
+
+			const result = await processFileArguments(paths);
+
+			for (const path of paths) expect(result.text).toContain(path);
+			expect(result.text).not.toContain("payload");
 		});
 	});
 });

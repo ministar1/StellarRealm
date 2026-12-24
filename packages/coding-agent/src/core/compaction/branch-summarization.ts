@@ -376,10 +376,6 @@ export async function generateBranchSummary(
 	if (failure) {
 		return { error: failure };
 	}
-	if (response.content.some((block) => block.type === "toolCall")) {
-		return { error: "Branch summarization attempted to call a tool" };
-	}
-
 	let summary = contentText(response.content);
 
 	// Prepend preamble to provide context about the branch summary
@@ -390,7 +386,7 @@ export async function generateBranchSummary(
 	summary += formatFileOperations(readFiles, modifiedFiles);
 
 	return {
-		summary: summary || "No summary generated",
+		summary,
 		usage: response.usage,
 		readFiles,
 		modifiedFiles,

@@ -161,7 +161,12 @@ describe("AgentSession actionable boundaries", () => {
 			],
 		});
 		harnesses.push(harness);
-		harness.sessionManager.appendMessage({ role: "user", content: "older input", timestamp: Date.now() - 2 });
+		// Leave enough history for the replacement to cross the threshold even with a short system prompt.
+		harness.sessionManager.appendMessage({
+			role: "user",
+			content: "older input ".repeat(200),
+			timestamp: Date.now() - 2,
+		});
 		harness.sessionManager.appendMessage(fauxAssistantMessage("older answer", { timestamp: Date.now() - 1 }));
 		harness.session.refreshContext();
 		harness.setResponses([

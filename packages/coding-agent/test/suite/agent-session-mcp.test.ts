@@ -991,9 +991,7 @@ return [...new Set(await Promise.all(names.map(async (name) => (await describeNa
 		expect(toolSearch?.description).toBe(TOOL_SEARCH_DESCRIPTION);
 
 		const search = toolResult(harness, "tool_search");
-		expect(getMessageText(search)).toBe(
-			`Loaded 1 tool. They are available from your next call:\n- ${searchName}: Search the docs.`,
-		);
+		expect(getMessageText(search)).toBe(searchName);
 		// Only the loaded tool is added; earlier declarations are not repeated.
 		const loadMessages = harness.session.messages.filter(
 			(message): message is SystemMessage =>

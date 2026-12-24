@@ -42,12 +42,14 @@ See [Choose a Model](models.md) for model selection and thinking controls.
 
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `projectPlugins` | object | `{}` | Personal plugin choices keyed by normalized project directory. The browser defaults to on and the PDF reader defaults to off. |
+| `projectPlugins` | object | `{}` | Personal plugin choices keyed by normalized project directory. Both the browser and the PDF reader default to `"auto"`. |
 | `defaultTools` | `string[]` | `read`, `bash`, `edit`, `write`, `grep`, `find`, `codemode` | Tools enabled at startup. Plain names replace the defaults; `+name` adds a tool and `-name` removes one. An empty array disables all built-in tools but not extension or SDK tools. |
 | `codemode.mode` | `"on"` \| `"only"` | `"on"` | How the `codemode` tool presents tools while it is active. `on`: declared tools get a note on calling them from scripts appended to their description, and `codemode` lists only tools that are not declared. `only`: `codemode` lists every tool scripts can call, and active built-in and extension tools are hidden from the model, so it reaches them through `codemode`. |
 | `codemode.inlineBudget` | number | `3000` | Estimated tokens (characters / 4) the `codemode` tool's description may spend on tool declarations. Tools that do not fit are left out and found with `searchTools()`. `0` lists only namespaces. |
 
-Use the web plugin settings or `/settings` to manage `browser` and `pdf` for the current project. The agent directory's `settings.json` stores each project's choices separately. Disabling a plugin removes its tool declarations, rules and bundled skill from subsequent requests in that project. Existing messages are preserved. An explicit choice to disable a plugin takes precedence over tool selections. Until a choice is saved, explicitly selecting `pdf` through `--tools` or `defaultTools` also enables it. Tool exclusions remain in effect.
+Use the web plugin settings or `/settings` to manage `browser` and `pdf` for the current project. The agent directory's `settings.json` stores each project's choices separately. In trusted projects, each accepts `"auto"` (load on demand), `true` (always on) or `false` (off). In Auto mode, the model can load either tool via `tool_search`. The bundled `/skill:web-testing` and `/skill:pdf-review` commands load their respective tools directly.
+
+Auto loads a tool directly if explicitly selected through `--tools` or `defaultTools`, or if `tool_search` is unavailable. Tool exclusions and disabled plugins take precedence. Disabling a plugin removes its tool declarations, rules and bundled skill from subsequent requests in that project. Existing messages are preserved.
 
 Available built-in tools are `read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, and `ls`. `defaultTools` can also name `codemode` and `tool_search`, which built-in extensions register inactive, and other extension tools registered inactive.
 
@@ -117,7 +119,7 @@ See [Compaction Reference](compaction.md) for trigger, summarization, and valida
 | `terminal.images` | `"kitty" \| "iterm2" \| "auto" \| false` | `"auto"` | Override inline-image protocol detection. |
 | `terminal.trueColor` | `boolean \| "auto"` | `"auto"` | Override true-color detection. |
 | `images.autoResize` | boolean | `true` | Resize images to at most 2000 by 2000 pixels before sending them to a model. |
-| `images.blockImages` | boolean | `false` | Prevent images from being sent to models. |
+| `images.blockImages` | boolean | `false` | Prevent images from being sent to models. Changing this setting cancels pending and in-flight cache warming. |
 | `markdown.codeBlockIndent` | string | `"  "` | Prefix used to indent rendered code blocks. |
 | `markdown.mermaid` | `"off" \| "final" \| "streaming"` | `"streaming"` | Mermaid rendering mode. |
 

@@ -3,6 +3,7 @@ import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { expect, it, vi } from "vitest";
+import toolSearch from "../../src/extensions/tool-search/index.ts";
 import visualPreview from "../../src/extensions/visual-preview/index.ts";
 import * as render from "../../src/extensions/visual-preview/render.ts";
 import { createHarness, getMessageText, getToolResult } from "./harness.ts";
@@ -41,12 +42,18 @@ const hasPoppler = ["pdfinfo", "pdftoppm", "pdftotext"].every(
 it.runIf(hasPoppler)(
 	"keeps the PDF view across turns and failed navigation, and zooms a selection until turning the page",
 	async () => {
-		const harness = await createHarness({ extensionFactories: [visualPreview] });
+		const harness = await createHarness({
+			extensionFactories: [
+				{ factory: visualPreview, path: "builtin:visual-preview" },
+				{ factory: toolSearch, path: "builtin:tool-search" },
+			],
+		});
 		try {
 			const path = "two pages.pdf";
 			writeFileSync(join(harness.tempDir, path), samplePdf(2), "ascii");
 			await harness.session.bindExtensions({});
 			harness.setResponses([
+				fauxAssistantMessage(fauxToolCall("tool_search", { query: "pdf", limit: 1 }), { stopReason: "toolUse" }),
 				fauxAssistantMessage(
 					[fauxToolCall("pdf", { path, page: 1 }), fauxToolCall("pdf", { action: "render", path, page: 1 })],
 					{ stopReason: "toolUse" },
@@ -74,8 +81,9 @@ it.runIf(hasPoppler)(
 				fauxAssistantMessage("Reviewed."),
 			]);
 			await harness.session.prompt("Check both pages.");
-			const [missingAction, first, second, pastEnd, text, crop, zoom, previous, overview] =
+			const [search, missingAction, first, second, pastEnd, text, crop, zoom, previous, overview] =
 				harness.session.messages.filter((message) => message.role === "toolResult");
+			expect(search.details).toEqual({ loaded: ["pdf"] });
 			expect(missingAction.isError).toBe(true);
 			expect(getMessageText(missingAction)).toContain("action");
 			expect(pastEnd.isError).toBe(true);

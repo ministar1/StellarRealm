@@ -607,7 +607,7 @@ pi.on("before_agent_start", async (event, ctx) => {
   //   .forceSystemPrompt - optional exact replacement for the complete prompt
   //   .selectedTools - tools currently active in the prompt
   //   .hiddenTools - selected tools whose declarations requests leave out
-  //   .toolSnippets - one-line descriptions for each tool
+  //   .toolSnippets - optional one-line descriptions for extensions
   //   .toolGuidelines - rule bullets keyed by tool name
   //   .promptGuidelines - additional custom rule bullets
   //   .sections - custom XML-wrapped sections keyed by tag name
@@ -733,6 +733,7 @@ Host integrations that construct `TurnEndEvent` values must provide `messageEntr
 Fired for message lifecycle updates.
 
 - `message_start` and `message_end` fire for every message, including user, assistant, tool-result, and custom messages.
+- For user prompts, `message_start.inputText` provides the input before skill and template expansion when available. It respects changes made by input handlers. The field is transient and is not saved in the transcript.
 - `message_update` fires for assistant streaming updates.
 - `message_end` handlers can return `{ message }` to replace the finalized message. The replacement must keep the same `role`.
 
@@ -1566,7 +1567,7 @@ Register a custom tool callable by the LLM. See [Custom Tools](#custom-tools) fo
 
 Use `pi.setActiveTools()` to enable or disable tools (including dynamically added tools) at runtime.
 
-Use `promptSnippet` to opt a custom tool into a one-line entry in the `<tools>` section of the default system prompt, and `promptGuidelines` to append tool-specific bullets to its `<rules>` section when the tool is active.
+The model receives the tool's `description` and parameters in its declaration. Use `promptGuidelines` to add tool-specific instructions to the default prompt's `<rules>` section. Extensions can read `promptSnippet` through `systemPromptOptions.toolSnippets`.
 
 **Important:** `promptGuidelines` bullets are appended flat to the `<rules>` section with no tool name prefix. Each guideline must name the tool it refers to — avoid "Use this tool when..." because the LLM cannot tell which tool "this" means. Write "Use my_tool when..." instead.
 
@@ -2158,9 +2159,9 @@ Rebuild from `getBranch()`, not from every entry: abandoned branches represent a
 
 ## Custom Tools
 
-Register tools the LLM can call via `pi.registerTool()`. Tools appear in the system prompt and can have custom rendering.
+Register tools the LLM can call via `pi.registerTool()`. Each declared tool has a description and parameter schema. Tools can also have custom rendering.
 
-Use `promptSnippet` for a short one-line entry in the `<tools>` section of the default system prompt. If omitted, custom tools are left out of that section.
+The default system prompt omits the tool list. An optional `promptSnippet` supplies a one-line summary to extensions through `systemPromptOptions.toolSnippets`.
 
 Use `promptGuidelines` to add tool-specific bullets to the `<rules>` section of the default system prompt. These bullets are included only while the tool is active (for example, after `pi.setActiveTools([...])`).
 
@@ -2353,7 +2354,7 @@ See [examples/extensions/tool-override.ts](../examples/extensions/tool-override.
 
 **Rendering:** Built-in renderer inheritance is resolved per slot. Execution override and rendering override are independent. If your override omits `renderCall`, the built-in `renderCall` is used. If your override omits `renderResult`, the built-in `renderResult` is used. If your override omits both, the built-in renderer is used automatically (syntax highlighting, diffs, etc.). This lets you wrap built-in tools for logging or access control without reimplementing the UI.
 
-**Prompt metadata:** `promptSnippet` and `promptGuidelines` are not inherited from the built-in tool. If your override should keep those prompt instructions, define them on the override explicitly.
+To preserve a built-in tool's `promptSnippet` or `promptGuidelines`, define those fields explicitly on the override.
 
 **Your implementation must match the exact result shape**, including the `details` type. The UI and session logic depend on these shapes for rendering and state tracking.
 
@@ -2762,7 +2763,7 @@ pi.on("tool_call", async (event, ctx) => {
 });
 ```
 
-A tool that orchestrates other tools can adjust what the model sees while it is active with `prepareLoadout(loadout)`. It runs whenever the active tools change and receives the declared tools, the callable tools, and every registered tool with its exposure, namespace, and prompt guidelines. It returns replacement `descriptions` for declared tools (including its own) and `hiddenDeclarations`: active tools whose declarations requests leave out while they stay active and callable. The default system prompt leaves hidden tools out of its tool list and rules, and names no tool in the skills hint when the file reader is hidden, so the orchestrating tool should present their guidelines itself. `codemode` uses only this hook, `exposure`, `reachesTools`, and `ctx.executeTool()`, so another tool can implement the same behavior under a different name.
+A tool that orchestrates other tools can adjust what the model sees while it is active with `prepareLoadout(loadout)`. It runs whenever the active tools change and receives the declared tools, the callable tools, and every registered tool with its exposure, namespace, and prompt guidelines. It returns replacement `descriptions` for declared tools (including its own) and `hiddenDeclarations` for tools that stay callable without appearing in the request. The default system prompt omits hidden tools' rules and names no tool in the skills hint when the file reader is hidden, so the orchestrating tool should present their guidelines itself. `codemode` uses only this hook, `exposure`, `reachesTools`, and `ctx.executeTool()`, so another tool can implement the same behavior under a different name.
 
 A tool that reaches other tools declares which ones a call may reach with `reachesTools(input)`: `"all"`, or the words of the input that may name them, where a word refers to every tool or namespace whose name it contains. `codemode` returns `"all"` for scripts that search or list tools and the words of the script otherwise; `tool_search` always returns `"all"`. Extensions that register tools late use it from their `tool_call` handler to finish registering the tools a call needs before it runs, as the MCP extension does for servers that are still connecting. The MCP extension also activates `codemode` or `tool_search` for MCP tools only when the tool of that name declares `reachesTools`.
 

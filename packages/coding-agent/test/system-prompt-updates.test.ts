@@ -45,7 +45,7 @@ describe("system prompt updates", () => {
 			const head = harness.session.messages[0];
 			if (head?.role !== "system") throw new Error("expected system message");
 			expect(head.content).toBe("");
-			expect(Object.keys(head.sections ?? {})).toEqual(["preamble", "tools", "rules", "docs", "cwd"]);
+			expect(Object.keys(head.sections ?? {})).toEqual(["preamble", "rules", "cwd"]);
 			expect(head.toolsAdded?.map((tool) => tool.name)).toEqual(["read", "bash", "edit", "write", "grep", "find"]);
 			expect(getSystemMessageText(head)).toBe(harness.session.systemPrompt);
 		} finally {
@@ -191,7 +191,6 @@ describe("system prompt updates", () => {
 					name,
 					label: name,
 					description: `${name} description`,
-					promptSnippet: `${name} prompt snippet`,
 					promptGuidelines: [`Use ${name} carefully.`],
 					parameters: Type.Object({}),
 					execute: async () => ({ content: [{ type: "text", text: name }], details: {} }),
@@ -225,17 +224,16 @@ describe("system prompt updates", () => {
 			const initial = requests[0]?.messages[0];
 			if (initial?.role !== "system") throw new Error("expected initial system message");
 			expect(initial.toolsAdded?.map((value) => value.name)).toEqual(["first", "second"]);
-			expect(initial.sections?.tools).toContain("first prompt snippet");
+			expect(initial.sections?.rules).toContain("Use first carefully.");
 
 			const update = requests[1]?.messages.filter((message) => message.role === "system").at(-1);
 			expect(update).toEqual({
 				role: "system",
 				content: "",
-				sections: { tools: expect.stringContaining("second prompt snippet"), rules: expect.any(String) },
+				sections: { rules: expect.stringContaining("Use second carefully.") },
 				toolsRemoved: [{ name: "first" }],
 				timestamp: expect.any(Number),
 			});
-			expect(update?.sections?.tools).not.toContain("first prompt snippet");
 			expect(update?.sections?.rules).not.toContain("Use first carefully.");
 
 			const result = requests[2]?.messages.filter((message) => message.role === "toolResult").at(-1);

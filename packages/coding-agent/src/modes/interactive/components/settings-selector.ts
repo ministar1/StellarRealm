@@ -129,7 +129,7 @@ export interface SettingsCallbacks {
 	onImageWidthCellsChange: (width: number) => void;
 	onAutoResizeImagesChange: (enabled: boolean) => void;
 	onBlockImagesChange: (blocked: boolean) => void;
-	onPluginChange?: (name: keyof PluginSettings, enabled: boolean) => void;
+	onPluginChange?: <K extends keyof PluginSettings>(name: K, mode: Required<PluginSettings>[K]) => void;
 	onEnableSkillCommandsChange: (enabled: boolean) => void;
 	onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
 	onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
@@ -890,22 +890,26 @@ export class SettingsSelectorComponent extends Container {
 
 		// SDK consumers can keep using the settings selector without plugin management.
 		if (callbacks.onPluginChange) {
+			const pluginMode = (name: keyof PluginSettings) => {
+				const mode = config.plugins?.[name] ?? SETTINGS_DEFAULTS.plugins[name];
+				return mode === "auto" ? "auto" : mode ? "always on" : "off";
+			};
 			items.splice(
 				blockImagesIndex + 1,
 				0,
 				{
 					id: "plugin-browser",
 					label: uiText("Browser plugin"),
-					description: uiText("Test local pages and take screenshots in this project (requires trust)"),
-					currentValue: String(config.plugins?.browser ?? SETTINGS_DEFAULTS.plugins.browser),
-					values: ["true", "false"],
+					description: uiText("Auto loads the browser on demand for local web testing (requires trust)"),
+					currentValue: pluginMode("browser"),
+					values: ["auto", "always on", "off"],
 				},
 				{
 					id: "plugin-pdf",
 					label: uiText("PDF plugin"),
-					description: uiText("Read PDF text and inspect pages in this project (requires trust)"),
-					currentValue: String(config.plugins?.pdf ?? SETTINGS_DEFAULTS.plugins.pdf),
-					values: ["true", "false"],
+					description: uiText("Auto loads the PDF reader on demand for text and page review (requires trust)"),
+					currentValue: pluginMode("pdf"),
+					values: ["auto", "always on", "off"],
 				},
 			);
 		}
@@ -996,7 +1000,10 @@ export class SettingsSelectorComponent extends Container {
 						break;
 					case "plugin-browser":
 					case "plugin-pdf":
-						callbacks.onPluginChange?.(id === "plugin-browser" ? "browser" : "pdf", newValue === "true");
+						callbacks.onPluginChange?.(
+							id === "plugin-browser" ? "browser" : "pdf",
+							newValue === "auto" ? "auto" : newValue === "always on",
+						);
 						break;
 					case "skill-commands":
 						callbacks.onEnableSkillCommandsChange(newValue === "true");

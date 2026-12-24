@@ -366,6 +366,8 @@ pi.on("session_before_compact", async (event, ctx) => {
 });
 ```
 
+The summary must contain non-whitespace text. If the model or a custom hook returns a blank summary, compaction fails and the previous context stays in place.
+
 See [custom-compaction.ts](../examples/extensions/custom-compaction.ts) for a complete example using a different model.
 
 ### session_compact_failed

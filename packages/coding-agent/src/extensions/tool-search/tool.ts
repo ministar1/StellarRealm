@@ -270,11 +270,6 @@ export const toolSearchSchema = Type.Object({
 
 export type ToolSearchInput = Static<typeof toolSearchSchema>;
 
-export interface ToolSearchResultTool {
-	name: string;
-	description: string;
-}
-
 export interface ToolSearchToolDetails {
 	/** Tools loaded by this call. */
 	loaded: string[];
@@ -297,27 +292,20 @@ function isSearchable(exposure: ToolExposure): boolean {
  * Rank the searchable tools that are not active yet and activate the matches, so the next model
  * call declares them. Activation is recorded in the transcript like any tool change.
  */
-function searchAndLoad(
-	tools: NonNullable<ToolSearchToolOptions["tools"]>,
-	query: string,
-	limit: number,
-): ToolSearchResultTool[] {
+function searchAndLoad(tools: NonNullable<ToolSearchToolOptions["tools"]>, query: string, limit: number): string[] {
 	const active = tools.getActiveTools();
 	const candidates = tools.getAllTools().filter((tool) => isSearchable(tool.exposure) && !active.includes(tool.name));
 	const documents = candidates.map((tool) => createToolSearchDocument(tool, tool.namespace));
-	const matches = new Bm25Ranker().rank(query, documents, limit);
-	if (matches.length > 0) tools.setActiveTools([...active, ...matches.map((match) => match.name)]);
-	return matches.map((match) => ({
-		name: match.name,
-		description: candidates.find((tool) => tool.name === match.name)?.description ?? "",
-	}));
+	const loaded = new Bm25Ranker().rank(query, documents, limit).map((match) => match.name);
+	if (loaded.length > 0) tools.setActiveTools([...active, ...loaded]);
+	return loaded;
 }
 
 /**
  * The `tool_search` description. It does not list the searchable tools or their namespaces, so it
  * stays the same while tools are registered, for example when MCP servers connect.
  */
-export const TOOL_SEARCH_DESCRIPTION = `# Tool discovery\n\nSearches over deferred tool metadata with BM25 and exposes matching tools for the next model call.\n\nSome of the tools, such as tools of MCP servers, may not have been provided to you upfront, and you should use this tool (\`${TOOL_SEARCH_TOOL_NAME}\`) to search for the required tools. For MCP tool discovery, always use \`${TOOL_SEARCH_TOOL_NAME}\`.`;
+export const TOOL_SEARCH_DESCRIPTION = "Find and load deferred tools, including MCP tools, for the next model call.";
 
 export function createToolSearchToolDefinition(
 	options: ToolSearchToolOptions = {},
@@ -336,14 +324,9 @@ export function createToolSearchToolDefinition(
 			if (query.trim() === "") throw new Error("query must not be empty");
 			const max = limit ?? DEFAULT_TOOL_SEARCH_LIMIT;
 			if (!Number.isInteger(max) || max <= 0) throw new Error("limit must be a positive integer");
-			const tools = options.tools ? searchAndLoad(options.tools, query, max) : [];
-			const text =
-				tools.length === 0
-					? "No matching tools found."
-					: `Loaded ${tools.length} tool${tools.length === 1 ? "" : "s"}. They are available from your next call:\n${tools
-							.map((tool) => `- ${tool.name}: ${tool.description.trim().split(/\r?\n/)[0]}`)
-							.join("\n")}`;
-			return { content: [{ type: "text", text }], details: { loaded: tools.map((tool) => tool.name) } };
+			const loaded = options.tools ? searchAndLoad(options.tools, query, max) : [];
+			const text = loaded.length ? loaded.join("\n") : "No matching tools found.";
+			return { content: [{ type: "text", text }], details: { loaded } };
 		},
 	};
 }

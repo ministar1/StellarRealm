@@ -144,13 +144,16 @@ const MarkdownSettingsSchema = Type.Object({
 const PluginSettingsSchema = Type.Object(
 	{
 		browser: Type.Optional(
-			Type.Boolean({
-				description: "Enable the built-in local browser.",
+			Type.Union([Type.Literal("auto"), Type.Boolean()], {
+				description: "Load the local browser on demand (auto), always (true), or never (false).",
 				default: SETTINGS_DEFAULTS.plugins.browser,
 			}),
 		),
 		pdf: Type.Optional(
-			Type.Boolean({ description: "Enable the built-in PDF reader.", default: SETTINGS_DEFAULTS.plugins.pdf }),
+			Type.Union([Type.Literal("auto"), Type.Boolean()], {
+				description: "Load the PDF reader on demand (auto), always (true), or never (false).",
+				default: SETTINGS_DEFAULTS.plugins.pdf,
+			}),
 		),
 	},
 	{ description: "Built-in plugins for one working directory." },

@@ -9,7 +9,7 @@ import {
 	normalizeContext,
 	type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import type { ExtensionFactory } from "../src/core/extensions/types.ts";
 import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
@@ -197,6 +197,28 @@ describe("createAgentSession stream options", () => {
 			fixture.session.agent.state.messages = fixture.session.agent.state.messages.slice(1);
 			expect(fixture.session.cacheWarmingStatus?.reason).toBe("conversation context changed");
 		} finally {
+			fixture.dispose();
+		}
+	});
+
+	it("aborts an in-flight cache refresh when image blocking changes", async () => {
+		const fixture = await createCacheWarmingSession();
+		const { session } = fixture;
+		vi.useFakeTimers();
+		const pending = createAssistantMessageEventStream();
+		const stream = vi.spyOn(session.modelRuntime, "streamSimple");
+		try {
+			await session.prompt("test");
+			stream.mockClear().mockReturnValueOnce(pending);
+			await vi.advanceTimersByTimeAsync(270_000);
+			const signal = stream.mock.calls[0]?.[2]?.signal;
+			session.settingsManager.setBlockImages(true);
+			expect(signal?.aborted).toBe(true);
+			expect(session.cacheWarmingStatus?.state).toBe("inactive");
+		} finally {
+			pending.end(createDoneMessage("anthropic-messages"));
+			stream.mockRestore();
+			vi.useRealTimers();
 			fixture.dispose();
 		}
 	});
