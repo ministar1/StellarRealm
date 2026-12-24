@@ -148,6 +148,7 @@ import {
 	type BranchSummaryEntry,
 	type ContextEditEntry,
 	getLatestCompactionEntry,
+	OPENAI_COMPACTION_RESET,
 	type SessionEntry,
 	SessionManager,
 	type SessionProjection,
@@ -2264,10 +2265,10 @@ export class AgentSession {
 		} else if (
 			this.model &&
 			!isVirtualModel(this.model) &&
-			getLatestCompactionEntry(this.sessionManager.getBranch())?.openaiCompaction
+			getLatestCompactionEntry(this.sessionManager.getBranch())
 		) {
 			const projection = this._projectSession();
-			if (projection.skippedOpenAICompaction && this._exceedsCompactionThreshold(this.model, projection)) {
+			if (this._exceedsCompactionThreshold(this.model, projection)) {
 				await this._runAutoCompaction("threshold", false);
 			}
 		}
@@ -2327,6 +2328,36 @@ export class AgentSession {
 			return false;
 		}
 		if (!message) return this.agent.hasQueuedMessages();
+
+		// A rejected encrypted window cannot be repaired by resending it. Persist the reset on
+		// this branch so an earlier window from the same credentials isn't replayed on resume.
+		if (
+			message.stopReason === "error" &&
+			/\binvalid_(?:encrypted_content|compaction(?:_item)?)\b|encrypted content .*could not be verified|incompatible OpenAI compaction checkpoint/i.test(
+				message.errorMessage ?? "",
+			)
+		) {
+			const model =
+				this._modelForMessage(message) ?? this._modelRuntime.getPhysicalModel(message.provider, message.model);
+			if (
+				model &&
+				this._projectSession(model).messages.some((m) => m.role === "compactionSummary" && m.openaiCompaction)
+			) {
+				const id = this.sessionManager.appendCustomEntry(OPENAI_COMPACTION_RESET);
+				const entry = this.sessionManager.getEntry(id);
+				if (entry) this._emit({ type: "entry_appended", entry });
+				this._omitRecoveryAttempt(message);
+				if (this._overflowRecoveryAttempted) return false;
+				this._overflowRecoveryAttempted = true;
+				if (
+					this._exceedsCompactionThreshold(model, this._projectSession(model)) &&
+					!(await this._runAutoCompaction("overflow", true, model))
+				)
+					return false;
+				this._failedResponse = message;
+				return true;
+			}
+		}
 
 		if (this._isRetryableError(message) && (await this._prepareRetry(message))) {
 			if (this._agentRunAbortRequested) this._finishCancelledRetry();
@@ -3159,24 +3190,16 @@ export class AgentSession {
 	/** Extensions and text summarizers need readable history even if a previous window was encrypted. */
 	private _preparePortableCompaction(path: SessionEntry[], model: Model<Api>) {
 		const settings = this.settingsManager.getCompactionSettings(this.model);
-		const latest = getLatestCompactionEntry(path);
-		if (
-			latest?.openaiCompaction &&
-			path.at(-1) === latest &&
-			supportsOpenAICompaction(model, latest.openaiCompaction)
-		) {
-			return undefined;
+		const latest = path.at(-1);
+		if (latest?.type === "compaction" && latest.openaiCompaction) {
+			const projection = this._projectSession(model);
+			if (
+				!projection.skippedOpenAICompaction &&
+				!(model.contextWindow > 0 && estimateMessagesTokens(projection.messages) >= model.contextWindow)
+			)
+				return undefined;
 		}
-		if (
-			latest?.openaiCompaction &&
-			model.contextWindow > 0 &&
-			!supportsOpenAICompaction(model, latest.openaiCompaction)
-		) {
-			// A smaller destination may not even fit the old retention budget. Leave room for the summary.
-			const available = Math.max(1, model.contextWindow - settings.reserveTokens);
-			settings.keepRecentTokens = Math.min(settings.keepRecentTokens, Math.ceil(available / 2));
-		}
-		return prepareCompaction(path, settings);
+		return prepareCompaction(path, settings, undefined, model.contextWindow);
 	}
 
 	/** Keep the usual recent tail. Send only the prefix, including the previous window, to /compact. */
@@ -3185,16 +3208,27 @@ export class AgentSession {
 		settings: CompactionPreparation["settings"],
 		customInstructions: string | undefined,
 		signal: AbortSignal,
-	): Promise<SessionCompaction> {
+		reason: "manual" | "threshold" | "overflow",
+	): Promise<SessionCompaction | undefined> {
 		const projection = this._projectSession(model);
-		const preparation = prepareCompaction(this.sessionManager.getBranch(), settings, projection);
-		if (!preparation) throw new Error("Nothing to compact (session too small)");
+		const preparation = prepareCompaction(this.sessionManager.getBranch(), settings, projection, model.contextWindow);
+		if (!preparation) {
+			// The previous window itself can fill a smaller model even when the tail has no cut.
+			if (
+				reason !== "manual" ||
+				(model.contextWindow > 0 && estimateMessagesTokens(projection.messages) >= model.contextWindow)
+			)
+				return undefined;
+			throw new Error("Nothing to compact (session too small)");
+		}
 		const { firstKeptEntryId, tokensBefore, fileOps } = preparation;
 		const cut = projection.entries.findIndex((entry) => entry.sourceEntry.id === firstKeptEntryId);
+		if (cut <= 0) return undefined;
 		const prefix = projection.entries.slice(0, cut).flatMap((entry) => entry.messages);
 		const system = getCurrentSystemMessage(projection.messages);
 		const messages: AgentMessage[] = prefix.filter((message) => message.role !== "system");
 		if (system) messages.unshift(system);
+		if (model.contextWindow > 0 && estimateMessagesTokens(messages) >= model.contextWindow) return undefined;
 		const context = this._projectPluginChanges(messages);
 		const transformed = (await this.agent.transformContext?.(context, signal)) ?? context;
 		const input = await this.agent.convertToLlm(transformed);
@@ -3235,9 +3269,15 @@ export class AgentSession {
 		if (supportsOpenAICompaction(request.model)) {
 			try {
 				const target = isVirtualModel(model) ? request.model : model;
-				const result = await this._compactOpenAIPrefix(target, preparation.settings, customInstructions, signal);
+				const result = await this._compactOpenAIPrefix(
+					target,
+					preparation.settings,
+					customInstructions,
+					signal,
+					reason,
+				);
 				// An auth override may route to an endpoint the selected model cannot replay.
-				if (supportsOpenAICompaction(target, result.openaiCompaction)) return result;
+				if (result && supportsOpenAICompaction(target, result.openaiCompaction)) return result;
 			} catch (error) {
 				if (signal.aborted || !isOpenAICompactionUnsupported(error)) throw error;
 				// A Responses proxy may not implement /compact. The portable preparation below
@@ -3463,9 +3503,9 @@ export class AgentSession {
 		const branch = this.sessionManager.getBranch();
 		const compactionEntry = getLatestCompactionEntry(branch);
 		const currentProjection = this._projectSession(messageModel ?? this.model);
-		// A switched model sees the original history. Usage and timestamps from the native
-		// window cannot tell us whether that longer history fits the new destination.
-		if (currentProjection.skippedOpenAICompaction && !skipAbortedCheck) {
+		// After a switch the retained tail, a checkpoint or the restored full history may
+		// exceed the destination's budget even when the last response predates compaction.
+		if (!skipAbortedCheck && (currentProjection.skippedOpenAICompaction || (compactionEntry && !sameModel))) {
 			if (
 				this.model &&
 				!isVirtualModel(this.model) &&

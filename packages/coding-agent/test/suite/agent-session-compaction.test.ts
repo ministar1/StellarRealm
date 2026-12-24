@@ -300,6 +300,39 @@ describe("AgentSession compaction characterization", () => {
 		expect(getStreamCallCount()).toBe(1);
 	});
 
+	it("folds a long uncompressed turn after switching models, shrinking a rejected batch without losing its text", async () => {
+		const harness = await createHarness({
+			models: [
+				{ id: "large", contextWindow: 256_000 },
+				{ id: "small", contextWindow: 32_000 },
+			],
+			tools: [],
+		});
+		harnesses.push(harness);
+		harness.setResponses([fauxAssistantMessage("recent reply")]);
+		await harness.session.prompt(`first decision ${"代码-xyz".repeat(24_000)} last decision`);
+		await harness.session.setModel(harness.getModel("small")!);
+
+		let rejected = false;
+		const respond = (context: TranscriptContext) => {
+			const input = JSON.stringify(context.messages);
+			if (input.length > 32_000) {
+				rejected = true;
+				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "prompt is too long" });
+			}
+			return fauxAssistantMessage(
+				["first decision", "last decision", "recent reply", "continue work"]
+					.filter((part) => input.includes(part))
+					.join(", ") || "missing decisions",
+			);
+		};
+		harness.setResponses(Array.from({ length: 16 }, () => respond));
+		await harness.session.prompt("continue work");
+
+		expect(rejected).toBe(true);
+		expect(harness.session.getLastAssistantText()).toBe("first decision, last decision, recent reply, continue work");
+	});
+
 	it("manually compacts with provider-resolved bearer auth", async () => {
 		const harness = await createHarness({ withConfiguredAuth: false });
 		harnesses.push(harness);

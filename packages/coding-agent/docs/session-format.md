@@ -233,7 +233,9 @@ Entries normally form one tree, but navigation APIs can create multiple roots:
    - Includes entries after the compaction entry
 3. Preserves non-message entries in the selected range so interactive mode can render them
 
-`buildSessionProjection()` then applies the latest `context_edit` for each selected target. It returns the model-visible messages together with their source entries. Omitted targets produce no message; replacements retain the source entry's role and metadata while changing only content. The raw selected entries are not modified.
+`buildSessionProjection()` selects the latest usable checkpoint for the destination model. A later `context_edit` to a message in a native checkpoint's compacted prefix invalidates that checkpoint. A `custom` entry with `customType` set to `pi.openai-compaction-reset` disables earlier native windows on the current branch and strips old Responses reasoning and associated item IDs from replay. Earlier text summaries remain usable.
+
+The projection applies the latest `context_edit` for each selected target. It returns the model-visible messages together with their source entries. Omitted targets produce no message. Replacements preserve the original role and change the content. Raw entries remain intact.
 
 `buildSessionContext()` builds on that projection to produce the message list for the LLM:
 

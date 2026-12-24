@@ -33,6 +33,8 @@
 
 ### Fixed
 
+- `--continue`, local session lookup and project sidebars check the working directory recorded in each session. Projects that share a storage directory keep separate histories. Imports use the recorded project's default directory unless a custom store is configured.
+- Long conversations can be summarized in batches when switching to a smaller model, including conversations without a prior native checkpoint. Editing a compacted message invalidates the affected OpenAI windows. If the provider rejects a saved window, the session rebuilds the branch and retries once.
 - Empty model summaries no longer replace conversation history. Changing image blocking cancels pending and in-flight cache warming.
 - Automatic web titles use the opening input before skill and template expansion.
 - PDF reads retry once if the document changes mid-read, so a thumbnail overview cannot silently mix pages from successive builds.

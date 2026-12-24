@@ -433,13 +433,17 @@ export class AgentSessionRuntime {
 			throw new SessionImportFileNotFoundError(resolvedPath);
 		}
 
-		const sessionDir = this.session.sessionManager.getSessionDir();
+		const current = this.session.sessionManager;
+		const sessionDir = current.getSessionDirForImport(resolvedPath, cwdOverride);
 		if (!existsSync(sessionDir)) {
 			mkdirSync(sessionDir, { recursive: true });
 		}
 
 		let destinationPath = join(sessionDir, basename(resolvedPath));
-		const sourceAlreadyStored = pathsEqual(destinationPath, resolvedPath);
+		// An import from a different store still gets its own copy, even when its
+		// source is already in the recorded project's default directory.
+		const sourceAlreadyStored =
+			pathsEqual(sessionDir, current.getSessionDir()) && pathsEqual(destinationPath, resolvedPath);
 		if (!sourceAlreadyStored) {
 			const { name, ext } = parse(destinationPath);
 			let suffix = 1;

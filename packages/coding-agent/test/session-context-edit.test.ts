@@ -1,4 +1,5 @@
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
+import { getModel } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_COMPACTION_SETTINGS,
@@ -157,6 +158,41 @@ describe("session context edits", () => {
 				.buildSessionProjection()
 				.messages.map((message) => ("summary" in message ? message.summary : text(message as { content: string }))),
 		).toEqual(["summary", "edited retained"]);
+	});
+
+	it("skips only native windows whose compacted prefix was edited on the active branch", () => {
+		const session = SessionManager.inMemory();
+		const model = getModel("openai", "gpt-5.4");
+		const compact = (label: string, keep: string) =>
+			session.appendCompaction(label, keep, 100, undefined, false, undefined, {
+				api: model.api,
+				provider: model.provider,
+				baseUrl: model.baseUrl,
+				output: [{ type: "compaction", id: label, encrypted_content: label }],
+			});
+		const first = session.appendMessage({ role: "user", content: "first", timestamp: 1 });
+		const middle = session.appendMessage({ role: "user", content: "middle", timestamp: 2 });
+		compact("older", middle);
+		const tail = session.appendMessage({ role: "user", content: "tail", timestamp: 3 });
+		const latest = compact("newer", tail);
+
+		session.appendContextEdit(middle, null);
+		expect(session.buildSessionProjection(model)).toMatchObject({
+			skippedOpenAICompaction: true,
+			messages: [{ summary: "older" }, { content: "tail" }],
+		});
+		session.appendContextEdit(first, { content: "revised" });
+		expect(session.buildSessionProjection(model).messages).toMatchObject([
+			{ content: "revised" },
+			{ content: "tail" },
+		]);
+
+		session.branch(latest);
+		session.appendContextEdit(tail, { content: "updated" });
+		expect(session.buildSessionProjection(model).messages).toMatchObject([
+			{ summary: "newer" },
+			{ content: "updated" },
+		]);
 	});
 
 	it("uses only the newest summary when a repeated compaction retains entries before the older compaction", () => {

@@ -45,6 +45,8 @@ import {
 } from "./messages.ts";
 import { registerAttachmentSession, sessionFileNames } from "./session-files.ts";
 export const CURRENT_SESSION_VERSION = 3;
+/** A branch-local marker invalidating all earlier native windows after a provider rejects replay. */
+export const OPENAI_COMPACTION_RESET = "pi.openai-compaction-reset";
 
 function writeSessionEntry(fd: number, file: string, entry: FileEntry): void {
 	const line = JSON.stringify(entry);
@@ -568,6 +570,37 @@ function canReplayWindow(window: OpenAICompaction, model: Model<Api> | undefined
 	});
 }
 
+function isOpenAICompactionReset(entry: SessionEntry): boolean {
+	return entry.type === "custom" && entry.customType === OPENAI_COMPACTION_RESET;
+}
+
+/** Old reasoning and its paired Responses item IDs can be rejected with the window itself. */
+function withoutOpenAIReplayData(message: AgentMessage, callIds: Map<string, string>): AgentMessage {
+	if (message.role === "toolResult") {
+		const toolCallId = callIds.get(message.toolCallId);
+		return toolCallId ? { ...message, toolCallId } : message;
+	}
+	if (
+		message.role !== "assistant" ||
+		(message.api !== "openai-responses" &&
+			message.api !== "openai-codex-responses" &&
+			message.api !== "azure-openai-responses")
+	) {
+		return message;
+	}
+	const content = message.content
+		.filter((block) => block.type !== "thinking")
+		.map((block) => {
+			if (block.type === "text") return { type: "text" as const, text: block.text };
+			if (block.type !== "toolCall" || !block.id.includes("|")) return block;
+			// Responses stores call_id|item_id. Keep call_id on both the call and its result.
+			const [id] = block.id.split("|");
+			callIds.set(block.id, id);
+			return { ...block, id };
+		});
+	return { ...message, content };
+}
+
 /** Without a known destination, only apply portable summaries. Never substitute a native display label. */
 export function buildSessionProjection(
 	entries: SessionEntry[],
@@ -579,13 +612,21 @@ export function buildSessionProjection(
 	const path = buildSessionPath(entries, leafId, byId);
 	const { thinkingLevel, model } = getSessionContextSettings(path);
 	let skippedOpenAICompaction = false;
+	let replayModel = targetModel;
+	let positions: Map<string, number> | undefined;
+	let earliestEdited = path.length;
 	const checkpoint =
-		path.findLast((entry): entry is CompactionEntry => {
+		path.findLast((entry, index): entry is CompactionEntry => {
+			if (isOpenAICompactionReset(entry)) replayModel = undefined;
+			// Only later edits can invalidate a window. Edits to its retained tail are applied below.
+			if (replayModel && entry.type === "context_edit") {
+				positions ??= new Map(path.map((item, i) => [item.id, i]));
+				earliestEdited = Math.min(earliestEdited, positions.get(entry.targetId) ?? path.length);
+			}
 			if (entry.type !== "compaction") return false;
-			if (
-				entry.openaiCompaction === undefined ||
-				canReplayWindow(entry.openaiCompaction, targetModel, blockImages)
-			) {
+			if (entry.openaiCompaction === undefined) return true;
+			const firstKept = positions?.get(entry.firstKeptEntryId) ?? index;
+			if (earliestEdited >= firstKept && canReplayWindow(entry.openaiCompaction, replayModel, blockImages)) {
 				return true;
 			}
 			skippedOpenAICompaction = true;
@@ -594,19 +635,21 @@ export function buildSessionProjection(
 	// Select on the intact branch so IDs and context edits still resolve, even across several native windows.
 	const contextEntries = selectContextEntries(path, checkpoint);
 	const edits = new Map<string, ContextEditEntry>();
-	for (const entry of contextEntries) {
+	let resetIndex = -1;
+	for (const [index, entry] of contextEntries.entries()) {
 		if (entry.type === "context_edit") edits.set(entry.targetId, entry);
+		if (isOpenAICompactionReset(entry)) resetIndex = index;
 	}
-	const projectedEntries = contextEntries.map(
-		(sourceEntry): ProjectedSessionEntry => ({
+	const callIds = new Map<string, string>();
+	const projectedEntries = contextEntries.map((sourceEntry, index): ProjectedSessionEntry => {
+		// Other checkpoints can lie inside the retained range. They contribute no messages.
+		if (sourceEntry.type === "compaction" && sourceEntry !== checkpoint) return { sourceEntry, messages: [] };
+		const messages = projectContextEntry(sourceEntry, edits.get(sourceEntry.id));
+		return {
 			sourceEntry,
-			// Other checkpoints can lie inside the retained range. They contribute no messages.
-			messages:
-				sourceEntry.type === "compaction" && sourceEntry !== checkpoint
-					? []
-					: projectContextEntry(sourceEntry, edits.get(sourceEntry.id)),
-		}),
-	);
+			messages: index < resetIndex ? messages.map((message) => withoutOpenAIReplayData(message, callIds)) : messages,
+		};
+	});
 	return {
 		...(skippedOpenAICompaction ? { skippedOpenAICompaction } : {}),
 		entries: projectedEntries,
@@ -630,6 +673,8 @@ export function buildSessionContext(
 /**
  * Compute the default session directory for a cwd.
  * Encodes cwd into a safe directory name under ~/.pi/agent/sessions/.
+ * Separators become hyphens, so even default directories can contain multiple
+ * projects. The session header determines which project owns each file.
  */
 function getDefaultSessionDirPath(cwd: string, agentDir: string = getDefaultAgentDir()): string {
 	const resolvedCwd = resolvePath(cwd);
@@ -1213,6 +1258,14 @@ export class SessionManager {
 		return pathsEqual(this.sessionDir, getDefaultSessionDirPath(this.cwd));
 	}
 
+	/** Keep imports discoverable by their project while preserving a configured flat store. */
+	getSessionDirForImport(file: string, cwdOverride?: string): string {
+		if (!this.usesDefaultSessionDir()) return this.sessionDir;
+		const header = readSessionHeaderForDiscovery(file);
+		const cwd = cwdOverride ?? (header && getSessionHeaderCwd(header));
+		return cwd ? getDefaultSessionDirPath(cwd) : this.sessionDir;
+	}
+
 	getSessionId(): string {
 		return this.sessionId;
 	}
@@ -1227,7 +1280,7 @@ export class SessionManager {
 		if (file === this.sessionFile) return this.persist && this.flushed;
 		if (file !== join(this.sessionDir, basename(file))) return false;
 		const header = readSessionHeaderForDiscovery(file);
-		return Boolean(header && (this.usesDefaultSessionDir() || sessionCwdMatches(header.cwd, this.cwd)));
+		return Boolean(header && sessionCwdMatches(getSessionHeaderCwd(header), this.cwd));
 	}
 
 	/**
@@ -1884,8 +1937,7 @@ export class SessionManager {
 	 */
 	static continueRecent(cwd: string, sessionDir?: string): SessionManager {
 		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
-		const filterCwd = sessionDir !== undefined && !pathsEqual(dir, getDefaultSessionDirPath(cwd));
-		const mostRecent = findMostRecentSession(dir, filterCwd ? cwd : undefined);
+		const mostRecent = findMostRecentSession(dir, resolvePath(cwd));
 		if (mostRecent) {
 			return new SessionManager(cwd, dir, mostRecent, true);
 		}
@@ -1970,7 +2022,6 @@ export class SessionManager {
 	 */
 	static findById(cwd: string, id: string, sessionDir?: string): string | undefined {
 		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
-		const filterCwd = sessionDir !== undefined && !pathsEqual(dir, getDefaultSessionDirPath(cwd));
 		const resolvedCwd = resolvePath(cwd);
 
 		try {
@@ -1979,7 +2030,7 @@ export class SessionManager {
 				const path = join(dir, file);
 				const header = readSessionHeaderForDiscovery(path);
 				if (header?.id !== id) continue;
-				if (filterCwd && !sessionCwdMatches(getSessionHeaderCwd(header), resolvedCwd)) continue;
+				if (!sessionCwdMatches(getSessionHeaderCwd(header), resolvedCwd)) continue;
 				return path;
 			}
 		} catch {
@@ -2038,9 +2089,8 @@ export class SessionManager {
 		archived = false,
 	): Promise<SessionInfo[]> {
 		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
-		const filterCwd = sessionDir !== undefined && !pathsEqual(dir, getDefaultSessionDirPath(cwd));
 		const resolvedCwd = resolvePath(cwd);
-		const includeSession = (session: SessionInfo) => !filterCwd || sessionCwdMatches(session.cwd, resolvedCwd);
+		const includeSession = (session: SessionInfo) => sessionCwdMatches(session.cwd, resolvedCwd);
 		const progress: SessionListProgress | undefined = onProgress
 			? (loaded, total, partialSessions) => onProgress(loaded, total, partialSessions?.filter(includeSession))
 			: undefined;

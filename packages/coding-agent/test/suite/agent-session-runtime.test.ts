@@ -222,6 +222,31 @@ describe("AgentSessionRuntime characterization", () => {
 		]);
 	});
 
+	it("isolates projects whose paths share an encoded default session directory", async () => {
+		const project = join(testRoot, "team-api");
+		const other = SessionManager.create(join(testRoot, "team", "api"));
+		other.appendMessage({ role: "user", content: "other project", timestamp: Date.now() });
+
+		const next = SessionManager.continueRecent(project);
+		expect(next.buildSessionContext().messages).toEqual([]);
+		expect(next.isSavedProjectSession(other.getSessionFile())).toBe(false);
+		expect(SessionManager.findById(project, other.getSessionId())).toBeUndefined();
+		expect(await SessionManager.list(project)).toEqual([]);
+	});
+
+	it("keeps an imported session discoverable under its recorded project", async () => {
+		const { runtime, tempDir } = await createRuntimeForTest(() => {});
+		const project = join(tempDir, "other");
+		mkdirSync(project);
+		const source = SessionManager.create(project, join(tempDir, "downloads"));
+		source.appendMessage({ role: "user", content: "imported", timestamp: Date.now() });
+
+		await runtime.importFromJsonl(source.getSessionFile()!);
+
+		expect(SessionManager.continueRecent(project).getSessionFile()).toBe(runtime.session.sessionFile);
+		expect(await SessionManager.list(tempDir)).toEqual([]);
+	});
+
 	// #11060
 	it("leaves no copy behind when an import fails on a missing session cwd", async () => {
 		const { runtime, tempDir } = await createRuntimeForTest(() => {});

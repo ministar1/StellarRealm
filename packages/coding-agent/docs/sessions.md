@@ -65,6 +65,8 @@ See [Compaction Reference](compaction.md) for thresholds, retained boundaries, b
 
 By default, Pi stores sessions under `~/.pi/agent/sessions/`, grouped by working directory. Use `--session-dir`, `PI_CODING_AGENT_SESSION_DIR`, or the `sessionDir` setting to choose another location. The CLI option has highest precedence.
 
+Local session lists and `--continue` check the working directory in each session header, even when two project paths map to the same storage directory. With default storage, `/import` places a copy under the recorded project. A configured shared directory stays shared. Older copies stored under another project stay in place and can still be opened from the all-projects picker or by file path.
+
 Use `--no-session` for an ephemeral run. An ephemeral session cannot be resumed after Pi exits.
 
 ## Export or share a session

@@ -51,7 +51,11 @@ Compaction only appends a checkpoint to the branch. Switching models or reopenin
 
 SDK callers can pass the destination model to `sessionManager.buildSessionContext(model)` or `sessionManager.buildSessionProjection(model)`. Omitting it selects portable history. `getBranch()` always returns the original entries and checkpoints.
 
+Editing a message covered by an OpenAI window makes that window unusable on the edited branch. Edits in the retained tail apply directly. If the provider rejects an encrypted window, Pi records a branch-local reset, rebuilds the conversation without the old encrypted reasoning and retries once. Reopening the session honors the reset. Later windows can be used normally.
+
 #### Text summarization
+
+When switching to a smaller model, Pi limits the retained tail to leave space for a summary. If the previous window cannot fit, Pi can summarize the original messages in batches. The same batching applies to uncompressed conversations and oversized text summaries. An explicit context overflow during summarization reduces the batch size and retries the same text. Pi saves the checkpoint only after all batches succeed.
 
 1. **Find cut point**: Walk backwards through the finalized session projection, accumulating token estimates until `keepRecentTokens` (default 20k, configurable in `~/.pi/agent/settings.json` or `<project-dir>/.pi/settings.json`) is reached
 2. **Extract messages**: Collect projected messages from the previous kept boundary (or session start) up to the cut point

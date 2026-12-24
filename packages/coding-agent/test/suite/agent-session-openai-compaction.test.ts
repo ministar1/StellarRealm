@@ -18,7 +18,7 @@ describe("OpenAI session compaction", () => {
 		{ type: "compaction", id: "cmp_1", encrypted_content: "opaque-checkpoint" },
 	];
 
-	async function compactHistory(original: string) {
+	async function compactHistory(original: string, rejectReplay = false) {
 		type InputItem = { role?: string; type?: string };
 		const inputs: InputItem[][] = [];
 		vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
@@ -26,8 +26,15 @@ describe("OpenAI session compaction", () => {
 			const { input } = (await request.json()) as { input: InputItem[] };
 			inputs.push(input);
 			if (request.url.endsWith("/responses/compact")) return Response.json({ output });
+			if (rejectReplay && input.some((item) => item.type === "compaction" || item.type === "reasoning")) {
+				return Response.json(
+					{ error: { code: "invalid_encrypted_content", message: "Cannot replay" } },
+					{ status: 400 },
+				);
+			}
 			// Cross the automatic threshold on the first normal GPT response after resuming.
-			const response = { status: "completed", usage: { input_tokens: 260000, total_tokens: 260000 } };
+			const tokens = rejectReplay ? 100 : 260000;
+			const response = { status: "completed", usage: { input_tokens: tokens, total_tokens: tokens } };
 			return new Response(`data: ${JSON.stringify({ type: "response.completed", response })}\n\n`, {
 				headers: { "Content-Type": "text/event-stream" },
 			});
@@ -40,10 +47,49 @@ describe("OpenAI session compaction", () => {
 		harness.setResponses([fauxAssistantMessage("recent reply")]);
 		await session.prompt(original);
 		await session.modelRuntime.setRuntimeApiKey("openai", "sk-test");
-		await session.setModel(session.modelRuntime.getModel("openai", "gpt-5.4")!);
+		const model = session.modelRuntime.getModel("openai", "gpt-5.4")!;
+		await session.setModel(model);
+		if (rejectReplay) {
+			harness.sessionManager.appendMessage({
+				...fauxAssistantMessage("signed reply"),
+				api: model.api,
+				provider: model.provider,
+				model: model.id,
+				content: [
+					{
+						type: "thinking",
+						thinking: "",
+						thinkingSignature: JSON.stringify({
+							type: "reasoning",
+							id: "rs_old",
+							summary: [],
+							encrypted_content: "opaque-reasoning",
+						}),
+					},
+					{ type: "text", text: "signed reply", textSignature: "msg_old" },
+				],
+			});
+		}
 		await session.compact();
 		return inputs;
 	}
+
+	it("retries a rejected checkpoint from original history and keeps it out of resumed requests", async () => {
+		const inputs = await compactHistory("original task", true);
+		const { session } = harness;
+		await session.prompt("continue work");
+
+		expect(inputs).toHaveLength(3);
+		expect(JSON.stringify(inputs[1])).toContain("opaque-checkpoint");
+		const retry = JSON.stringify(inputs[2]);
+		expect(retry).toContain("original task");
+		expect(retry).toContain("signed reply");
+		expect(retry).toContain("continue work");
+		expect(retry).not.toContain("opaque-");
+		const file = session.exportToJsonl(join(harness.tempDir, "recovered.jsonl"));
+		const resumed = SessionManager.open(file).buildSessionContext(session.model);
+		expect(JSON.stringify(resumed.messages)).not.toContain("opaque-");
+	});
 
 	it("replays the returned window once after resume and restores the original conversation on model switch", async () => {
 		const inputs = await compactHistory("original task");
