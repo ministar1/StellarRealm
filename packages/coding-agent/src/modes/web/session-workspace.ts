@@ -3,7 +3,8 @@ import { isAbsolute } from "node:path";
 import { getStellarRealmDirectory } from "../../config.ts";
 import type { SessionManager } from "../../core/session-manager.ts";
 import type { PluginSettings, SettingsManager } from "../../core/settings-manager.ts";
-import { getPathComparisonKey, pathsEqual } from "../../utils/paths.ts";
+import { ProjectTrustStore } from "../../core/trust-manager.ts";
+import { canonicalizePath, getPathComparisonKey, pathsEqual } from "../../utils/paths.ts";
 import { sessionDisplayTitle } from "../../utils/session-title.ts";
 import type { WebSessionRow } from "./session-view.ts";
 import type { WebTerminal } from "./web-terminal.ts";
@@ -20,6 +21,7 @@ export class WebSessionWorkspace {
 	active: WebTerminal;
 	private readonly terminals = new Set<WebTerminal>();
 	private readonly projects = new Map<string, SidebarProject>();
+	readonly projectTrustByCwd = new Map<string, boolean>();
 	private readonly bindings = new WeakMap<WebTerminal, { manager: SessionManager; id: string }>();
 	private order: string[] = [];
 	settings?: SettingsManager;
@@ -41,7 +43,11 @@ export class WebSessionWorkspace {
 		if (!this.changed || !view) return;
 		const manager = view.manager();
 		const previous = this.bindings.get(terminal);
-		if (previous?.manager !== manager) {
+		if (previous && terminal.needsTrustCheck && previous.manager !== manager) {
+			// Rebuilding an empty editor's runtime preserves its draft identity and attachments.
+			previous.manager = manager;
+			terminal.needsTrustCheck = false;
+		} else if (previous?.manager !== manager) {
 			// Imported JSONL files can share a header ID. Their editors and actions still need distinct targets.
 			const id = manager.getSessionId();
 			this.bindings.set(terminal, { manager, id: terminal.draft?.id ?? (this.findSession(id) ? randomUUID() : id) });
@@ -98,7 +104,20 @@ export class WebSessionWorkspace {
 		this.changed?.();
 	}
 
-	async forgetProject(cwd: string): Promise<void> {
+	async forgetProject(cwd: string, agentDir: string): Promise<void> {
+		if (new ProjectTrustStore(agentDir).revoke(cwd)) {
+			const directory = canonicalizePath(cwd);
+			for (const cached of this.projectTrustByCwd.keys()) {
+				if (pathsEqual(canonicalizePath(cached), directory)) this.projectTrustByCwd.delete(cached);
+			}
+			// Removing the last conversation can leave a reusable editor with a loaded runtime.
+			for (const terminal of this.terminals) {
+				if (terminal.session && terminal.cwd && pathsEqual(terminal.cwd, cwd)) {
+					terminal.needsTrustCheck = true;
+					terminal.session.settings().setProjectTrusted(false);
+				}
+			}
+		}
 		const key = getPathComparisonKey(cwd);
 		this.projects.get(key)?.load?.abort();
 		this.projects.delete(key);

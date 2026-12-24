@@ -1017,7 +1017,7 @@ function manageProject(cwd, name) {
 		layoutSheet("confirm-project", label);
 		sheetBody.append(
 			el("p", "", deleting
-				? `从侧栏移除「${name}」，并彻底删除它的所有会话（含已归档会话）及其独占的上传附件？此操作无法撤销，项目目录里的文件会保留。`
+				? `从侧栏移除「${name}」，并彻底删除该项目的所有会话（含已归档会话）及其独占的上传附件？此操作无法撤销。项目文件会保留，单独授予此目录的信任会撤销。`
 				: `归档「${name}」的所有会话？之后可在此项目的「设置 → 已归档会话」中恢复。`),
 			button("取消", () => manageProject(cwd, name)),
 			button(deleting ? "彻底删除" : "确认归档", async () => {

@@ -32,6 +32,7 @@ export class WebTerminal implements Terminal {
 	private opened?: Promise<WebView>;
 	readonly locale: InteractiveLocale;
 	session?: WebSessionView;
+	needsTrustCheck = false;
 	draft?: WebDraft;
 	readonly attachments = new Map<string, WebAttachment>();
 	frame?: Terminal["present"];

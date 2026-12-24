@@ -284,6 +284,7 @@ export interface WebSessionView {
 	shutdown(): Promise<void>;
 	rename(name: string): void;
 	canReuseDraft(): boolean;
+	recheckProjectTrust(): Promise<boolean>;
 	canRemove(): boolean;
 	state(editor?: WebTerminal): object;
 	history(): ReturnType<typeof webHistory>;

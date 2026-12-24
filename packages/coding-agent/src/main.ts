@@ -826,7 +826,7 @@ async function runMain(cliArgs: string[], options: MainOptions | undefined, term
 			? sessionCwd
 			: undefined;
 	const trustPromptMode: AppMode = parsed.help || parsed.listModels !== undefined ? "print" : appMode;
-	const projectTrustByCwd = new Map<string, boolean>();
+	const projectTrustByCwd = terminal.workspace.projectTrustByCwd;
 
 	const resolvedExtensionPaths = resolveCliPaths(cwd, parsed.extensions);
 	const resolvedSkillPaths = resolveCliPaths(cwd, parsed.skills);

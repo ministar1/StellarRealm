@@ -1197,6 +1197,7 @@ export class InteractiveMode {
 				row: () => this.webSessionRow(terminal),
 				foreground: (active) => this.setWebForeground(terminal, active),
 				rename: (name) => this.session.setSessionName(name),
+				recheckProjectTrust: () => this.recheckWebProjectTrust(terminal),
 				canReuseDraft: () =>
 					!this.webSwitching &&
 					!this.pendingUserInputs.length &&
@@ -3591,6 +3592,22 @@ export class InteractiveMode {
 		};
 	}
 
+	private async recheckWebProjectTrust(terminal: WebTerminal): Promise<boolean> {
+		const workspace = terminal.workspace;
+		if (workspace.active !== terminal || workspace.opening || workspace.isManaging(undefined, terminal.cwd))
+			return false;
+		workspace.opening = true;
+		this.autoTrustOnReloadCwd = undefined;
+		try {
+			const result = await this.runtimeHost.newSession({
+				projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
+			});
+			return !result.cancelled;
+		} finally {
+			workspace.opening = false;
+		}
+	}
+
 	private async openWebDraft(terminal: WebTerminal): Promise<void> {
 		const workspace = terminal.workspace;
 		if (workspace.isManaging(undefined, terminal.cwd)) return;
@@ -3955,6 +3972,7 @@ export class InteractiveMode {
 				if (live) {
 					if (workspace.isManaging(live.session?.manager().getSessionFile(), cwd)) return false;
 					workspace.focus(live);
+					if (live.needsTrustCheck && !(await live.session?.recheckProjectTrust())) return false;
 				} else {
 					// A new project's trust dialog must belong to the foreground editor.
 					if (draft) return useDraftSession();
@@ -4021,7 +4039,7 @@ export class InteractiveMode {
 						throw new Error("项目中含有未保存的会话，无法归档");
 					const files = await workspace.projectFiles(cwd, live, !archive);
 					if (!(await this.removeWebSessions(terminal, files, live, archive))) return false;
-					if (!archive) await workspace.forgetProject(cwd);
+					if (!archive) await workspace.forgetProject(cwd, this.runtimeHost.services.agentDir);
 					return;
 				} finally {
 					workspace.managingProject = undefined;
@@ -4064,6 +4082,7 @@ export class InteractiveMode {
 			(action.type === "submit" || action.type === "followUp" || action.type === "steer") &&
 			action.attachments?.length
 		) {
+			if (terminal.needsTrustCheck && !(await this.recheckWebProjectTrust(terminal))) return false;
 			this.webSwitching = true;
 			try {
 				await this.submitWebAttachments(
@@ -4278,6 +4297,11 @@ export class InteractiveMode {
 		this.defaultEditor.onSubmit = async (text: string, streamingBehavior: "steer" | "followUp" = "steer") => {
 			text = text.trim();
 			if (!text) return;
+			const terminal = this.webTerminal;
+			if (terminal?.needsTrustCheck && text !== "/quit" && !(await this.recheckWebProjectTrust(terminal))) {
+				this.editor.setText(text);
+				return;
+			}
 
 			// Handle commands
 			if (text === "/web") {

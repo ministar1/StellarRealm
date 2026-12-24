@@ -8,7 +8,7 @@
 - `tool_search` returns only the names of loaded tools. The CLI sends a file reference and size for binary `@file` attachments while preserving text and supported image handling.
 - Web settings and `/settings` now manage [browser and PDF plugins](docs/visual-preview.md) per project. Both default to Auto in trusted projects and load independently via `tool_search` or their bundled skill commands. Existing on/off choices are preserved. Turning a plugin off removes its tool, rules and bundled skill from subsequent requests in that project.
 - The default system prompt directs the agent to relevant documentation sections and examples for Pi development, with further reading for affected contracts and compatibility.
-- Desktop web shortcuts open the browser without a terminal window and stop their agent process after the last tab closes. The project menu can archive all conversations or remove the project from the sidebar and permanently delete its conversations, including archived ones.
+- Desktop web shortcuts open the browser without a terminal window and stop their agent process after the last tab closes. The project menu can archive all conversations or remove the project from the sidebar and permanently delete its conversations, including archived ones. Deleting a project also removes any trust grant saved specifically for its directory.
 
 - Grouped related options on the web settings page. The help buttons now open explanations with worked examples, and the Chinese interface uses the term “skill” throughout.
 - Made Inkstone the default theme. Its dark palette uses warm text and teal accents. Existing theme preferences use `inkstone` for `dark` and `system` for `light`, unless a custom theme supplies that name. [Inkstone](docs/themes.md#inkstone)

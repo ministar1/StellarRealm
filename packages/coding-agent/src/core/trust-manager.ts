@@ -237,6 +237,18 @@ export class ProjectTrustStore {
 		this.setMany([{ path: cwd, decision }]);
 	}
 
+	/** Remove only grants for this directory, leaving denials and inherited decisions intact. */
+	revoke(cwd: string): boolean {
+		return withTrustFileLock(this.trustPath, () => {
+			const data = readTrustFile(this.trustPath);
+			const grants = findTrustFileKeys(data, normalizeCwd(cwd)).filter((key) => data[key] === true);
+			if (!grants.length) return false;
+			for (const key of grants) delete data[key];
+			writeTrustFile(this.trustPath, data);
+			return true;
+		});
+	}
+
 	setMany(decisions: ProjectTrustUpdate[]): void {
 		withTrustFileLock(this.trustPath, () => {
 			const data = readTrustFile(this.trustPath);
