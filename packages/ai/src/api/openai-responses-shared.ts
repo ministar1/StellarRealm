@@ -14,6 +14,7 @@ import type {
 	ResponseReasoningItem,
 	ResponseStreamEvent,
 	ResponseToolSearchOutputItemParam,
+	ResponseUsage,
 } from "openai/resources/responses/responses.js";
 import { calculateCost } from "../models.ts";
 import type {
@@ -39,6 +40,7 @@ import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
 import { getSystemMessageText, renderSystemMessageUpdate } from "../utils/text.ts";
 import { resolveTranscript, resolveTranscriptTools, type TranscriptToolSupport } from "../utils/transcript.ts";
+import type { AzureEndpointOptions } from "./azure-openai-config.ts";
 import {
 	appendGrammarToolInputJsonDelta,
 	closeGrammarToolInputJson,
@@ -48,6 +50,7 @@ import {
 	resolveGrammarConstrainedSampling,
 	resolveJsonSchemaStrictSampling,
 } from "./constrained-sampling.ts";
+import { supportsOpenAICompaction } from "./openai-compaction.ts";
 import { transformMessages } from "./transform-messages.ts";
 
 // =============================================================================
@@ -127,6 +130,8 @@ export interface OpenAIResponsesStreamOptions {
 
 export interface ConvertResponsesMessagesOptions {
 	grammarToolInputProperties?: ReadonlyMap<string, string>;
+	/** Resolve the actual Azure resource before replaying any encrypted history. */
+	azureEndpoint?: AzureEndpointOptions;
 	/** Whether later system messages are sent in place; otherwise they are folded into the leading prompt. */
 	supportsMidConvoSystemMessages?: boolean;
 	supportsAdditionalTools?: boolean;
@@ -332,7 +337,15 @@ function renderResponsesTranscript<TApi extends Api>(
 				messages.push({ role: instructionRole, content: sanitizeSurrogates(text) });
 			}
 		} else if (msg.role === "user") {
-			if (typeof msg.content === "string") {
+			if (msg.openaiCompaction) {
+				if (!supportsOpenAICompaction(model, msg.openaiCompaction, options?.azureEndpoint)) {
+					throw new Error(
+						"Incompatible OpenAI compaction checkpoint. Rebuild context from the original transcript.",
+					);
+				}
+				// Preserve all retained items exactly as returned, including their order and IDs.
+				messages.push(...msg.openaiCompaction.output);
+			} else if (typeof msg.content === "string") {
 				messages.push({
 					role: "user",
 					content: [{ type: "input_text", text: sanitizeSurrogates(msg.content) }],
@@ -542,6 +555,23 @@ type ResponsesOutputSlot =
 
 type ToolCallOutputSlot = Extract<ResponsesOutputSlot, { type: "toolCall" }>;
 
+export function getResponsesUsage(model: Model<Api>, usage: ResponseUsage): Usage {
+	const cachedTokens = usage.input_tokens_details?.cached_tokens || 0;
+	const cacheWriteTokens = usage.input_tokens_details?.cache_write_tokens || 0;
+	const result: Usage = {
+		// OpenAI includes cached and cache-write tokens in input_tokens, so subtract both.
+		input: Math.max(0, (usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
+		output: usage.output_tokens || 0,
+		cacheRead: cachedTokens,
+		cacheWrite: cacheWriteTokens,
+		reasoning: usage.output_tokens_details?.reasoning_tokens || 0,
+		totalTokens: usage.total_tokens || 0,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	};
+	calculateCost(model, result);
+	return result;
+}
+
 export async function processResponsesStream<TApi extends Api>(
 	openaiStream: AsyncIterable<ResponseStreamEvent>,
 	output: AssistantMessage,
@@ -673,23 +703,8 @@ export async function processResponsesStream<TApi extends Api>(
 			output.responseId = response.id;
 		}
 		if (response?.usage) {
-			const inputDetails = response.usage.input_tokens_details as
-				| { cached_tokens?: number; cache_write_tokens?: number }
-				| undefined;
-			const cachedTokens = inputDetails?.cached_tokens || 0;
-			const cacheWriteTokens = inputDetails?.cache_write_tokens || 0;
-			output.usage = {
-				// OpenAI includes cached and cache-write tokens in input_tokens, so subtract both.
-				input: Math.max(0, (response.usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
-				output: response.usage.output_tokens || 0,
-				cacheRead: cachedTokens,
-				cacheWrite: cacheWriteTokens,
-				reasoning: response.usage.output_tokens_details?.reasoning_tokens || 0,
-				totalTokens: response.usage.total_tokens || 0,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-			};
+			output.usage = getResponsesUsage(model, response.usage);
 		}
-		calculateCost(model, output.usage);
 		if (options?.applyServiceTierPricing) {
 			const serviceTier = options.resolveServiceTier
 				? options.resolveServiceTier(response?.service_tier, options.serviceTier)

@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Compatible GPT models use OpenAI native compaction for automatic compaction and `/compact`. Switching to another model rebuilds context from the original session history when it cannot reuse the native window. [Compaction](docs/compaction.md)
 - `tool_search` returns only the names of loaded tools. The CLI sends a file reference and size for binary `@file` attachments while preserving text and supported image handling.
 - Web settings and `/settings` now manage [browser and PDF plugins](docs/visual-preview.md) per project. Both default to Auto in trusted projects and load independently via `tool_search` or their bundled skill commands. Existing on/off choices are preserved. Turning a plugin off removes its tool, rules and bundled skill from subsequent requests in that project.
 - The default system prompt directs the agent to relevant documentation sections and examples for Pi development, with further reading for affected contracts and compatibility.

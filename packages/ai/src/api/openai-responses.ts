@@ -144,6 +144,42 @@ export interface OpenAIResponsesOptions extends StreamOptions {
 	toolChoice?: ResponseCreateParamsStreaming["tool_choice"];
 }
 
+/** Use the same client, session affinity and transcript conversion for generation and compaction. */
+export function prepareRequest(
+	model: Model<"openai-responses">,
+	context: TranscriptContext,
+	options?: OpenAIResponsesOptions,
+	configurationUpdateEffort?: string,
+) {
+	const compat = getCompat(model);
+	const normalizedContext = resolveTranscript(context, compat.supportsMidConvoSystemMessages);
+	const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
+	const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
+	const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
+	const grammarToolInputProperties = createGrammarToolInputProperties(
+		getDeclaredTools(normalizedContext.messages),
+		compat.supportsOpenAIGrammarTools,
+	);
+	const client = createClient(
+		model,
+		normalizedContext,
+		apiKey,
+		options?.headers,
+		options?.identity,
+		options?.fetch,
+		cacheSessionId,
+	);
+	const params = buildParams(
+		model,
+		normalizedContext,
+		options,
+		compat,
+		grammarToolInputProperties,
+		configurationUpdateEffort,
+	);
+	return { client, params, grammarToolInputProperties };
+}
+
 /**
  * Generate function for OpenAI Responses API
  */
@@ -153,7 +189,6 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 	options?: OpenAIResponsesOptions,
 ): AssistantMessageEventStream => {
 	const stream = new AssistantMessageEventStream();
-	const normalizedContext = resolveTranscript(context, getCompat(model).supportsMidConvoSystemMessages);
 
 	// Start async processing
 	(async () => {
@@ -179,31 +214,12 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 		};
 
 		try {
-			// Create OpenAI client
-			const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
-			const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
-			const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
-			const grammarToolInputProperties = createGrammarToolInputProperties(
-				getDeclaredTools(normalizedContext.messages),
-				compat.supportsOpenAIGrammarTools,
-			);
-			const client = createClient(
-				model,
-				normalizedContext,
-				apiKey,
-				options?.headers,
-				options?.identity,
-				options?.fetch,
-				cacheSessionId,
-			);
-			let params = buildParams(
-				model,
-				normalizedContext,
-				options,
-				compat,
+			const {
+				client,
+				params: initialParams,
 				grammarToolInputProperties,
-				configurationUpdateEffort,
-			);
+			} = prepareRequest(model, context, options, configurationUpdateEffort);
+			let params = initialParams;
 			const nextParams = await options?.onPayload?.(params, model);
 			if (nextParams !== undefined) {
 				params = nextParams as ResponseCreateParamsStreaming;

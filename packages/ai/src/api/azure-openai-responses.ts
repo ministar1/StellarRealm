@@ -29,6 +29,23 @@ export interface AzureOpenAIResponsesOptions extends AzureEndpointOptions {
 	reasoningSummary?: "auto" | "detailed" | "concise" | null;
 }
 
+export function prepareRequest(
+	model: Model<"azure-openai-responses">,
+	context: TranscriptContext,
+	options?: AzureOpenAIResponsesOptions,
+) {
+	const normalizedContext = resolveTranscript(context, model.compat?.supportsMidConvoSystemMessages);
+	const deploymentName = resolveDeploymentName(model, options);
+	if (!options?.apiKey) throw new Error(`No API key for provider: ${model.provider}`);
+	const client = createClient(model, options.apiKey, options);
+	const grammarToolInputProperties = createGrammarToolInputProperties(
+		getDeclaredTools(normalizedContext.messages),
+		model.compat?.supportsOpenAIGrammarTools ?? false,
+	);
+	const params = buildParams(model, normalizedContext, options, deploymentName, grammarToolInputProperties);
+	return { client, params, grammarToolInputProperties };
+}
+
 /**
  * Generate function for Azure OpenAI Responses API
  */
@@ -38,12 +55,9 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
 	options?: AzureOpenAIResponsesOptions,
 ): AssistantMessageEventStream => {
 	const stream = new AssistantMessageEventStream();
-	const normalizedContext = resolveTranscript(context, model.compat?.supportsMidConvoSystemMessages);
 
 	// Start async processing
 	(async () => {
-		const deploymentName = resolveDeploymentName(model, options);
-
 		const output: AssistantMessage = {
 			role: "assistant",
 			content: [],
@@ -63,17 +77,8 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
 		};
 
 		try {
-			// Create Azure OpenAI client
-			const apiKey = options?.apiKey;
-			if (!apiKey) {
-				throw new Error(`No API key for provider: ${model.provider}`);
-			}
-			const client = createClient(model, apiKey, options);
-			const grammarToolInputProperties = createGrammarToolInputProperties(
-				getDeclaredTools(normalizedContext.messages),
-				model.compat?.supportsOpenAIGrammarTools ?? false,
-			);
-			let params = buildParams(model, normalizedContext, options, deploymentName, grammarToolInputProperties);
+			const { client, params: initialParams, grammarToolInputProperties } = prepareRequest(model, context, options);
+			let params = initialParams;
 			const nextParams = await options?.onPayload?.(params, model);
 			if (nextParams !== undefined) {
 				params = nextParams as ResponseCreateParamsStreaming;
@@ -180,6 +185,7 @@ function buildParams(
 	const supportsToolSearch = model.compat?.supportsToolSearch ?? false;
 	const { input, requestTools } = prepareResponsesPrompt(model, context, AZURE_TOOL_CALL_PROVIDERS, {
 		grammarToolInputProperties,
+		azureEndpoint: options,
 		supportsMidConvoSystemMessages: model.compat?.supportsMidConvoSystemMessages ?? false,
 		supportsAdditionalTools,
 		supportsToolSearch,

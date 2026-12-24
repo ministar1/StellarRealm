@@ -175,6 +175,8 @@ function getMessageFromEntry(entry: SessionEntry, edit?: ContextEditEntry): Agen
 			return createBranchSummaryMessage(entry.summary, entry.fromId, entry.timestamp);
 
 		case "compaction":
+			// The raw branch already includes the conversation represented by this display-only label.
+			if (entry.openaiCompaction) return undefined;
 			return createCompactionSummaryMessage(entry.summary, entry.tokensBefore, entry.timestamp);
 
 		// These don't contribute to conversation content

@@ -21,7 +21,7 @@ Pi has two summarization mechanisms:
 | Compaction | Context exceeds threshold, or `/compact` | Summarize old messages to free up context |
 | Branch summarization | `/tree` navigation | Preserve context when switching branches |
 
-Both use closely related structured formats and track file operations cumulatively. Summarization requests disable prompt-cache writes because these one-off prompts are unlikely to be reused.
+Text summaries use closely related structured formats and track file operations cumulatively. Text summarization requests disable prompt-cache writes because these one-off prompts are unlikely to be reused.
 
 ## Compaction
 
@@ -42,6 +42,16 @@ A provider context-overflow error or an early final `stopReason: "length"` can s
 You can also trigger manually with `/compact [instructions]`, where optional instructions focus the summary.
 
 ### How It Works
+
+#### GPT models on the Responses API
+
+Manual and automatic compaction use [OpenAI standalone compaction](https://developers.openai.com/api/docs/guides/compaction#standalone-compact-endpoint) for supported GPT models on OpenAI Responses, Codex Responses and Azure OpenAI Responses. The usual threshold, recent-message budget and extension hooks still apply. The compact request covers the older prefix, including any prior compatible window. The session stores the complete returned `output` in `CompactionEntry.openaiCompaction`. Its `summary` is a display label. The next request replays the returned items in order, followed by the retained tail and new messages.
+
+Compaction only appends a checkpoint to the branch. Switching models or reopening a session selects a checkpoint compatible with the destination API, provider and endpoint. Other models see the original messages since the most recent usable text summary, with context edits applied. If the restored conversation crosses the new model's threshold, automatic compaction can summarize it in batches before the next request. An endpoint that rejects standalone compaction also falls back to text summarization. Existing text summaries remain usable without migration.
+
+SDK callers can pass the destination model to `sessionManager.buildSessionContext(model)` or `sessionManager.buildSessionProjection(model)`. Omitting it selects portable history. `getBranch()` always returns the original entries and checkpoints.
+
+#### Text summarization
 
 1. **Find cut point**: Walk backwards through the finalized session projection, accumulating token estimates until `keepRecentTokens` (default 20k, configurable in `~/.pi/agent/settings.json` or `<project-dir>/.pi/settings.json`) is reached
 2. **Extract messages**: Collect projected messages from the previous kept boundary (or session start) up to the cut point
@@ -149,6 +159,7 @@ interface CompactionEntry<T = unknown> {
   parentId: string | null;
   timestamp: string;
   summary: string;
+  openaiCompaction?: OpenAICompaction; // Complete native window and its origin, when present
   firstKeptEntryId: string;
   tokensBefore: number;
   usage?: Usage;       // LLM usage that generated the summary

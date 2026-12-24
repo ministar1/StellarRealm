@@ -4,6 +4,7 @@
 
 ### Added
 
+- Added standalone compaction in `@earendil-works/pi-ai/api/openai-compaction` and replay of complete compacted windows for compatible GPT models on OpenAI, Codex and Azure Responses.
 - Streamed assistant responses record `timeToFirstTokenMs` when their first output arrives.
 
 ### Fixed

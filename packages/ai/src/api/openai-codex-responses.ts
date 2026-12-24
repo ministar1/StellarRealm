@@ -539,6 +539,43 @@ export const streamSimple: StreamFunction<"openai-codex-responses", SimpleStream
 // Request Building
 // ============================================================================
 
+/** Codex compaction is an ordinary JSON request, even on a cached WebSocket session. */
+export async function prepareCompaction(
+	model: Model<"openai-codex-responses">,
+	context: TranscriptContext,
+	options: StreamOptions,
+) {
+	const { apiKey } = options;
+	if (!apiKey) throw new Error(`No API key for provider: ${model.provider}`);
+	const sessionId = options.cacheRetention === "none" ? undefined : clampOpenAIPromptCacheKey(options.sessionId);
+	const headers = buildSSEHeaders(
+		{ originator: "pi", ...getIdentityHeaders(model, options.identity) },
+		model.headers,
+		options.headers,
+		getOpenAICodexAccountId(apiKey),
+		apiKey,
+		sessionId,
+	);
+	headers.set("accept", "application/json");
+	const { default: OpenAI } = await import("openai");
+	const client = new OpenAI({
+		apiKey,
+		baseURL: resolveCodexBaseUrl(model.baseUrl),
+		organization: null,
+		project: null,
+		dangerouslyAllowBrowser: true,
+		fetch: options.fetch,
+		defaultHeaders: headers,
+	});
+	const normalizedContext = resolveTranscript(context, model.compat?.supportsMidConvoSystemMessages);
+	const grammar = createGrammarToolInputProperties(
+		getDeclaredTools(normalizedContext.messages),
+		model.compat?.supportsOpenAIGrammarTools ?? false,
+	);
+	const params = buildRequestBody(model, normalizedContext, options, sessionId, grammar, undefined);
+	return { client, params };
+}
+
 /** Effort to send in configuration_update items, or undefined to send it as reasoning.effort. */
 function getConfigurationUpdateEffort(
 	model: Model<"openai-codex-responses">,
@@ -670,12 +707,15 @@ function resolveCodexServiceTier(
 	return responseServiceTier ?? requestServiceTier;
 }
 
-function resolveCodexUrl(baseUrl?: string): string {
+function resolveCodexBaseUrl(baseUrl?: string): string {
 	const raw = baseUrl && baseUrl.trim().length > 0 ? baseUrl : DEFAULT_CODEX_BASE_URL;
 	const normalized = raw.replace(/\/+$/, "");
-	if (normalized.endsWith("/codex/responses")) return normalized;
-	if (normalized.endsWith("/codex")) return `${normalized}/responses`;
-	return `${normalized}/codex/responses`;
+	if (normalized.endsWith("/codex/responses")) return normalized.slice(0, -"/responses".length);
+	return normalized.endsWith("/codex") ? normalized : `${normalized}/codex`;
+}
+
+function resolveCodexUrl(baseUrl?: string): string {
+	return `${resolveCodexBaseUrl(baseUrl)}/responses`;
 }
 
 function resolveCodexWebSocketUrl(baseUrl?: string): string {

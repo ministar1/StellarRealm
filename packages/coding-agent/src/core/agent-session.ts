@@ -34,7 +34,16 @@ import {
 	type StreamFn,
 	type ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
-import { contentText, getCurrentSystemMessage, getCurrentTools, retryDelayMs } from "@earendil-works/pi-ai";
+import {
+	type Api,
+	contentText,
+	getCurrentSystemMessage,
+	getCurrentTools,
+	type ModelsSimpleStreamOptions,
+	type OpenAICompaction,
+	retryDelayMs,
+} from "@earendil-works/pi-ai";
+import { isOpenAICompactionUnsupported, supportsOpenAICompaction } from "@earendil-works/pi-ai/api/openai-compaction";
 import type {
 	AssistantMessage,
 	AuthResult,
@@ -75,12 +84,14 @@ import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import { generateBugReportSummary } from "./bug-report.ts";
 import type { CacheWarmer, CacheWarmingStatus } from "./cache-warmer.ts";
+import { getClientIdentity } from "./client-identity.ts";
 import {
 	type CompactionPreparation,
 	type CompactionResult,
 	calculateContextTokens,
 	collectEntriesForBranchSummary,
 	compact,
+	computeFileLists,
 	estimateContextTokens,
 	estimateProjectedContextTokens,
 	estimateTokens,
@@ -135,7 +146,6 @@ import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.t
 import { exportSessionToJsonl } from "./session-export.ts";
 import {
 	type BranchSummaryEntry,
-	type CompactionEntry,
 	type ContextEditEntry,
 	getLatestCompactionEntry,
 	type SessionEntry,
@@ -183,6 +193,29 @@ const runtimeStreamFunctions = new WeakMap<StreamFn, ModelRuntime>();
 export function markRuntimeStreamFunction(streamFn: StreamFn, modelRuntime: ModelRuntime): void {
 	runtimeStreamFunctions.set(streamFn, modelRuntime);
 }
+
+/** Apply the same transport policy to streaming requests and standalone Responses compaction. */
+export function buildSessionRequestOptions(
+	settingsManager: SettingsManager,
+	runner: ExtensionRunner | undefined,
+	options: ModelsSimpleStreamOptions = {},
+): ModelsSimpleStreamOptions {
+	const providerRetrySettings = settingsManager.getProviderRetrySettings();
+	const httpIdleTimeoutMs = settingsManager.getHttpIdleTimeoutMs();
+	const effectiveTimeoutMs = httpIdleTimeoutMs === 0 ? 2147483647 : httpIdleTimeoutMs;
+	return {
+		...options,
+		timeoutMs: options.timeoutMs ?? providerRetrySettings.timeoutMs ?? effectiveTimeoutMs,
+		websocketConnectTimeoutMs: options.websocketConnectTimeoutMs ?? settingsManager.getWebSocketConnectTimeoutMs(),
+		maxRetries: options.maxRetries ?? providerRetrySettings.maxRetries,
+		maxRetryDelayMs: options.maxRetryDelayMs ?? providerRetrySettings.maxRetryDelayMs,
+		identity: getClientIdentity(),
+		transformHeaders: async (headers) =>
+			runner?.hasHandlers("before_provider_headers") ? runner.emitBeforeProviderHeaders(headers) : headers,
+	};
+}
+
+type SessionCompaction = CompactionResult & { openaiCompaction?: OpenAICompaction };
 
 // ============================================================================
 // Skill Block Parsing
@@ -923,15 +956,19 @@ export class AgentSession {
 		);
 	}
 
+	private _projectSession(model = this.model, manager = this.sessionManager): SessionProjection {
+		return manager.buildSessionProjection(model, this.settingsManager.getBlockImages());
+	}
+
 	private async _compactBeforeNextAssistantResponse(context: AgentContext): Promise<AgentContext> {
-		const projection = this.sessionManager.buildSessionProjection();
+		const projection = this._projectSession();
 		// A virtual selection is checked in prepareRequest, against the model the request is routed to.
 		const model = this.model;
 		if (!model || isVirtualModel(model) || !this._exceedsCompactionThreshold(model, projection)) {
 			return { ...context, messages: projection.messages };
 		}
 		await this._runAutoCompaction("threshold", false);
-		return { ...context, messages: this.sessionManager.buildSessionProjection().messages };
+		return { ...context, messages: this._projectSession().messages };
 	}
 
 	/**
@@ -962,8 +999,8 @@ export class AgentSession {
 		this.agent.prepareRequest = async (request, signal) => {
 			const failed = this._failedResponse;
 			this._failedResponse = undefined;
-			const prepare = async () => {
-				const projection = this.sessionManager.buildSessionProjection();
+			const prepare = async (target = this.agent.state.model) => {
+				const projection = this._projectSession(target);
 				const canonicalContext = {
 					...request.context,
 					messages: this._projectPluginChanges(projection.messages),
@@ -984,7 +1021,17 @@ export class AgentSession {
 			let { previous, context, projection } = await prepare();
 			const model = previous?.model ?? this.agent.state.model;
 			const thinkingLevel = previous?.thinkingLevel ?? this.agent.state.thinkingLevel;
-			if (!isVirtualModel(model)) return { ...previous, context, model, thinkingLevel };
+			const redirected =
+				model !== this.agent.state.model &&
+				getLatestCompactionEntry(this.sessionManager.getBranch())?.openaiCompaction;
+			if (redirected) ({ previous, context, projection } = await prepare(model));
+			if (!isVirtualModel(model)) {
+				if (redirected && this._exceedsCompactionThreshold(model, projection)) {
+					await this._runAutoCompaction("threshold", false, model);
+					({ previous, context } = await prepare(model));
+				}
+				return { ...previous, context, model, thinkingLevel };
+			}
 
 			// The selection stays in agent state; only this request uses the routed model. A routing
 			// failure rejects, which ends the run with an error response. Only messages the user wrote
@@ -1006,11 +1053,13 @@ export class AgentSession {
 				);
 				if (entry) this._emit({ type: "entry_appended", entry });
 			}
-			// The route stands: the router already decided this request. The state entry does not change
-			// the projection.
+			// Route on portable history. Only the physical destination can select an encrypted window.
+			if (projection.skippedOpenAICompaction && supportsOpenAICompaction(route.model)) {
+				({ previous, context, projection } = await prepare(route.model));
+			}
 			if (this._exceedsCompactionThreshold(route.model, projection)) {
-				await this._runAutoCompaction("threshold", false);
-				({ previous, context } = await prepare());
+				await this._compactForResponse("threshold", false, route.model);
+				({ previous, context } = await prepare(route.model));
 			}
 			return { ...previous, context, model: route.model, thinkingLevel: route.thinkingLevel };
 		};
@@ -1110,7 +1159,7 @@ export class AgentSession {
 	// =========================================================================
 
 	private _refreshFinalizedContext(): void {
-		const projection = this.sessionManager.buildSessionProjection();
+		const projection = this._projectSession();
 		for (const entry of projection.entries) {
 			for (const message of entry.messages) this._entryIdsByMessage.set(message, entry.sourceEntry.id);
 		}
@@ -1138,7 +1187,7 @@ export class AgentSession {
 					break;
 				case "compaction": {
 					const tokensBefore = estimateProjectedContextTokens(
-						manager.buildSessionProjection(),
+						this._projectSession(this.model, manager),
 						manager.getBranch(),
 					).tokens;
 					entryId = manager.appendCompaction(
@@ -1174,7 +1223,7 @@ export class AgentSession {
 		drafts: SessionBoundaryDraft[],
 		boundary: "turn_end" | "agent_before_settle",
 	): BoundaryContextPreview {
-		const projection = this._createBoundaryPreviewManager(drafts).buildSessionProjection();
+		const projection = this._projectSession(this.model, this._createBoundaryPreviewManager(drafts));
 		const pendingMessages = this._getPendingBoundaryMessages();
 		const llmMessages = convertToLlm(projection.messages);
 		const finalRole = llmMessages[llmMessages.length - 1]?.role;
@@ -1400,7 +1449,7 @@ export class AgentSession {
 
 		const messageIndex = this.agent.state.messages.indexOf(message);
 		if (messageIndex < 0) return undefined;
-		const projection = this.sessionManager.buildSessionProjection();
+		const projection = this._projectSession();
 		let projectedIndex = 0;
 		for (const entry of projection.entries) {
 			for (let i = 0; i < entry.messages.length; i++) {
@@ -2212,6 +2261,15 @@ export class AgentSession {
 		const lastAssistant = this._findLastAssistantMessage();
 		if (lastAssistant) {
 			await this._checkCompaction(lastAssistant, false);
+		} else if (
+			this.model &&
+			!isVirtualModel(this.model) &&
+			getLatestCompactionEntry(this.sessionManager.getBranch())?.openaiCompaction
+		) {
+			const projection = this._projectSession();
+			if (projection.skippedOpenAICompaction && this._exceedsCompactionThreshold(this.model, projection)) {
+				await this._runAutoCompaction("threshold", false);
+			}
 		}
 
 		const selectedToolsBefore = this._baseSystemPromptOptions.selectedTools;
@@ -2849,6 +2907,7 @@ export class AgentSession {
 		previousModel: Model<any> | undefined,
 		source: "set" | "cycle" | "restore",
 	): Promise<void> {
+		if (getLatestCompactionEntry(this.sessionManager.getBranch())?.openaiCompaction) this._refreshFinalizedContext();
 		if (modelsAreEqual(previousModel, nextModel)) return;
 		await this._extensionRunner.emit({
 			type: "model_select",
@@ -3097,16 +3156,94 @@ export class AgentSession {
 	// Compaction
 	// =========================================================================
 
-	/** Generate Pi's built-in compaction summary for manual and automatic compaction. */
+	/** Extensions and text summarizers need readable history even if a previous window was encrypted. */
+	private _preparePortableCompaction(path: SessionEntry[], model: Model<Api>) {
+		const settings = this.settingsManager.getCompactionSettings(this.model);
+		const latest = getLatestCompactionEntry(path);
+		if (
+			latest?.openaiCompaction &&
+			path.at(-1) === latest &&
+			supportsOpenAICompaction(model, latest.openaiCompaction)
+		) {
+			return undefined;
+		}
+		if (
+			latest?.openaiCompaction &&
+			model.contextWindow > 0 &&
+			!supportsOpenAICompaction(model, latest.openaiCompaction)
+		) {
+			// A smaller destination may not even fit the old retention budget. Leave room for the summary.
+			const available = Math.max(1, model.contextWindow - settings.reserveTokens);
+			settings.keepRecentTokens = Math.min(settings.keepRecentTokens, Math.ceil(available / 2));
+		}
+		return prepareCompaction(path, settings);
+	}
+
+	/** Keep the usual recent tail. Send only the prefix, including the previous window, to /compact. */
+	private async _compactOpenAIPrefix(
+		model: Model<Api>,
+		settings: CompactionPreparation["settings"],
+		customInstructions: string | undefined,
+		signal: AbortSignal,
+	): Promise<SessionCompaction> {
+		const projection = this._projectSession(model);
+		const preparation = prepareCompaction(this.sessionManager.getBranch(), settings, projection);
+		if (!preparation) throw new Error("Nothing to compact (session too small)");
+		const { firstKeptEntryId, tokensBefore, fileOps } = preparation;
+		const cut = projection.entries.findIndex((entry) => entry.sourceEntry.id === firstKeptEntryId);
+		const prefix = projection.entries.slice(0, cut).flatMap((entry) => entry.messages);
+		const system = getCurrentSystemMessage(projection.messages);
+		const messages: AgentMessage[] = prefix.filter((message) => message.role !== "system");
+		if (system) messages.unshift(system);
+		const context = this._projectPluginChanges(messages);
+		const transformed = (await this.agent.transformContext?.(context, signal)) ?? context;
+		const input = await this.agent.convertToLlm(transformed);
+		signal.throwIfAborted();
+		const { compaction, usage } = await this._modelRuntime.compactOpenAI(
+			model,
+			{ messages: input },
+			{
+				...buildSessionRequestOptions(this.settingsManager, this._extensionRunner, {
+					signal,
+					sessionId: this.sessionId,
+					onPayload: this.agent.onPayload,
+					onResponse: this.agent.onResponse,
+				}),
+				customInstructions,
+			},
+		);
+		return {
+			summary: "OpenAI 原生压缩（原始消息已保留）",
+			firstKeptEntryId,
+			tokensBefore,
+			usage,
+			details: computeFileLists(fileOps),
+			openaiCompaction: compaction,
+		};
+	}
+
+	/** Shared by manual compaction and threshold/overflow recovery after extension interception. */
 	private async _runDefaultCompaction(
 		preparation: CompactionPreparation,
 		model: Model<any>,
 		customInstructions: string | undefined,
 		signal: AbortSignal,
 		reason: "manual" | "threshold" | "overflow",
-	): Promise<CompactionResult> {
+	): Promise<SessionCompaction> {
 		// Resolve the request only when Pi summarizes itself: routing may call models or fail.
 		const request = await this._getSummarizationRequestAuth(model, signal);
+		if (supportsOpenAICompaction(request.model)) {
+			try {
+				const target = isVirtualModel(model) ? request.model : model;
+				const result = await this._compactOpenAIPrefix(target, preparation.settings, customInstructions, signal);
+				// An auth override may route to an endpoint the selected model cannot replay.
+				if (supportsOpenAICompaction(target, result.openaiCompaction)) return result;
+			} catch (error) {
+				if (signal.aborted || !isOpenAICompactionUnsupported(error)) throw error;
+				// A Responses proxy may not implement /compact. The portable preparation below
+				// was built from the original branch and contains no encrypted items or labels.
+			}
+		}
 		return compact(
 			preparation,
 			request.model,
@@ -3123,6 +3260,37 @@ export class AgentSession {
 		);
 	}
 
+	private async _saveCompaction(
+		result: SessionCompaction,
+		fromExtension: boolean,
+		reason: "manual" | "threshold" | "overflow",
+		willRetry: boolean,
+	): Promise<CompactionResult> {
+		const { summary, firstKeptEntryId, tokensBefore, details, usage, openaiCompaction } = result;
+		const id = this.sessionManager.appendCompaction(
+			summary,
+			firstKeptEntryId,
+			tokensBefore,
+			details,
+			fromExtension,
+			usage,
+			openaiCompaction,
+		);
+		this._refreshFinalizedContext();
+		const estimatedTokensAfter = estimateMessagesTokens(this.messages);
+		const entry = this.sessionManager.getEntry(id);
+		if (entry?.type === "compaction") {
+			await this._extensionRunner.emit({
+				type: "session_compact",
+				compactionEntry: entry,
+				fromExtension,
+				reason,
+				willRetry,
+			});
+		}
+		return { summary, firstKeptEntryId, tokensBefore, estimatedTokensAfter, usage, details };
+	}
+
 	private _clearManualCompactionState(): void {
 		this._compactionAbortController = undefined;
 		this._resolveIdleWaitIfIdle();
@@ -3134,8 +3302,7 @@ export class AgentSession {
 	 * This is the manual entry point used by `/compact`, RPC, and extensions. It is
 	 * separate from automatic threshold/overflow compaction, which enters through
 	 * `_checkCompaction()` and `_runAutoCompaction()`. After preparation and the
-	 * `session_before_compact` hook, both paths call the lower-level `compact()`
-	 * function imported from `./compaction/index.ts`, unless the hook cancels or
+	 * `session_before_compact` hook, both paths call `_runDefaultCompaction()`, unless the hook cancels or
 	 * supplies a custom result.
 	 *
 	 * Aborts the current agent operation first. Manual compaction never retries or
@@ -3156,10 +3323,9 @@ export class AgentSession {
 				throw new Error(formatNoModelSelectedMessage());
 			}
 
-			const settings = this.settingsManager.getCompactionSettings(model);
 			const pathEntries = this.sessionManager.getBranch();
 
-			const preparation = prepareCompaction(pathEntries, settings);
+			const preparation = this._preparePortableCompaction(pathEntries, model);
 			if (!preparation) {
 				// Check why we can't compact
 				const lastEntry = pathEntries[pathEntries.length - 1];
@@ -3193,67 +3359,17 @@ export class AgentSession {
 				}
 			}
 
-			let summary: string;
-			let firstKeptEntryId: string;
-			let tokensBefore: number;
-			let usage: Usage | undefined;
-			let details: unknown;
-
-			if (extensionCompaction) {
-				// Extension provided compaction content
-				summary = extensionCompaction.summary;
-				firstKeptEntryId = extensionCompaction.firstKeptEntryId;
-				tokensBefore = extensionCompaction.tokensBefore;
-				usage = extensionCompaction.usage;
-				details = extensionCompaction.details;
-			} else {
-				// Shared default summary generator, also used by automatic compaction.
-				const result = await this._runDefaultCompaction(
+			const result =
+				extensionCompaction ??
+				(await this._runDefaultCompaction(
 					preparation,
 					model,
 					customInstructions,
 					this._compactionAbortController.signal,
 					"manual",
-				);
-				summary = result.summary;
-				firstKeptEntryId = result.firstKeptEntryId;
-				tokensBefore = result.tokensBefore;
-				usage = result.usage;
-				details = result.details;
-			}
-
-			if (this._compactionAbortController.signal.aborted) {
-				throw new Error("Compaction cancelled");
-			}
-
-			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
-			const newEntries = this.sessionManager.getEntries();
-			this._refreshFinalizedContext();
-			const estimatedTokensAfter = estimateMessagesTokens(this.sessionManager.buildSessionProjection().messages);
-
-			// Get the saved compaction entry for the extension event
-			const savedCompactionEntry = newEntries.find((e) => e.type === "compaction" && e.summary === summary) as
-				| CompactionEntry
-				| undefined;
-
-			if (this._extensionRunner && savedCompactionEntry) {
-				await this._extensionRunner.emit({
-					type: "session_compact",
-					compactionEntry: savedCompactionEntry,
-					fromExtension,
-					reason: "manual",
-					willRetry: false,
-				});
-			}
-
-			const compactionResult: CompactionResult = {
-				summary,
-				firstKeptEntryId,
-				tokensBefore,
-				estimatedTokensAfter,
-				usage,
-				details,
-			};
+				));
+			if (this._compactionAbortController.signal.aborted) throw new Error("Compaction cancelled");
+			const compactionResult = await this._saveCompaction(result, fromExtension, "manual", false);
 			// compaction_end listeners may submit queued prompts, so expose idle state before notifying them.
 			this._clearManualCompactionState();
 			this._emit({
@@ -3318,8 +3434,7 @@ export class AgentSession {
 	 *    configured threshold; compact without retrying the completed response.
 	 *
 	 * Each case calls `_runAutoCompaction()`. After preparation and the
-	 * `session_before_compact` hook, that method calls the lower-level `compact()`
-	 * function imported from `./compaction/index.ts`, unless the hook cancels or
+	 * `session_before_compact` hook, that method calls `_runDefaultCompaction()`, unless the hook cancels or
 	 * supplies a custom result.
 	 *
 	 * @param assistantMessage The assistant message to check
@@ -3345,7 +3460,21 @@ export class AgentSession {
 		// Skip compaction checks if this assistant message is older than the latest
 		// compaction boundary. This prevents a stale pre-compaction usage/error
 		// from retriggering compaction on the first prompt after compaction.
-		const compactionEntry = getLatestCompactionEntry(this.sessionManager.getBranch());
+		const branch = this.sessionManager.getBranch();
+		const compactionEntry = getLatestCompactionEntry(branch);
+		const currentProjection = this._projectSession(messageModel ?? this.model);
+		// A switched model sees the original history. Usage and timestamps from the native
+		// window cannot tell us whether that longer history fits the new destination.
+		if (currentProjection.skippedOpenAICompaction && !skipAbortedCheck) {
+			if (
+				this.model &&
+				!isVirtualModel(this.model) &&
+				this._exceedsCompactionThreshold(this.model, currentProjection)
+			) {
+				return await this._runAutoCompaction("threshold", false);
+			}
+			return false;
+		}
 		const assistantIsFromBeforeCompaction =
 			compactionEntry !== null && assistantMessage.timestamp <= new Date(compactionEntry.timestamp).getTime();
 		if (assistantIsFromBeforeCompaction) {
@@ -3355,7 +3484,6 @@ export class AgentSession {
 		// Automatic cases 1 and 2: context overflow.
 		// A length stop is recoverable when output ended below the model's original desired limit,
 		// independent of the configured context size or any context-clamped provider request limit.
-		const currentProjection = this.sessionManager.buildSessionProjection();
 		const assistantEntryId = this._findPersistedMessageEntryId(assistantMessage);
 		const assistantIsProjected =
 			assistantEntryId === undefined ||
@@ -3364,7 +3492,6 @@ export class AgentSession {
 					entry.sourceEntry.id === assistantEntryId &&
 					entry.messages.some((message) => message.role === "assistant"),
 			);
-		const branch = this.sessionManager.getBranch();
 		const assistantIndex = assistantEntryId ? branch.findIndex((entry) => entry.id === assistantEntryId) : -1;
 		const entriesAfterAssistant = assistantIndex >= 0 ? branch.slice(assistantIndex + 1) : [];
 		const hasPostAssistantContextEdit = entriesAfterAssistant.some((entry) => entry.type === "context_edit");
@@ -3391,7 +3518,7 @@ export class AgentSession {
 			// Case 2: the response completed successfully. Compact, but do not retry because
 			// agent.continue() cannot continue from a completed assistant response.
 			if (!willRetry) {
-				return await this._runAutoCompaction("overflow", false);
+				return await this._compactForResponse("overflow", false, messageModel);
 			}
 
 			if (this._overflowRecoveryAttempted) {
@@ -3419,7 +3546,7 @@ export class AgentSession {
 			// Persistently omit the selected final attempt before post-run recovery compaction.
 			this._overflowRecoveryAttempted = true;
 			this._omitRecoveryAttempt(assistantMessage);
-			const retry = await this._runAutoCompaction("overflow", willRetry);
+			const retry = await this._compactForResponse("overflow", willRetry, messageModel);
 			if (retry) this._failedResponse = assistantMessage;
 			return retry;
 		}
@@ -3457,24 +3584,37 @@ export class AgentSession {
 			contextTokens = directContextTokens;
 		}
 		if (shouldCompact(contextTokens, contextWindow, settings)) {
-			return await this._runAutoCompaction("threshold", false);
+			return await this._compactForResponse("threshold", false, messageModel);
 		}
 		return false;
 	}
 
+	/** Keep a routed native window tied to the actual response endpoint. Other virtual summaries use direct routing. */
+	private _compactForResponse(reason: "threshold" | "overflow", willRetry: boolean, target?: Model<Api>) {
+		if (
+			target &&
+			target !== this.model &&
+			(supportsOpenAICompaction(target) ||
+				getLatestCompactionEntry(this.sessionManager.getBranch())?.openaiCompaction)
+		) {
+			return this._runAutoCompaction(reason, willRetry, target);
+		}
+		return this._runAutoCompaction(reason, willRetry);
+	}
+
 	/**
 	 * Execute threshold or overflow compaction. Manual compaction uses
-	 * `AgentSession.compact()` instead. Both paths call the lower-level `compact()`
-	 * function imported from `./compaction/index.ts` after preparation and extension
-	 * interception.
+	 * `AgentSession.compact()` instead. Both paths share the default strategy and extension hooks.
 	 *
 	 * @param reason Automatic trigger selected by `_checkCompaction()`
 	 * @param willRetry Whether to continue the interrupted turn after overflow compaction
 	 * @returns Whether the post-run loop should call `agent.continue()`
 	 */
-	private async _runAutoCompaction(reason: "overflow" | "threshold", willRetry: boolean): Promise<boolean> {
-		const model = this.model;
-		const settings = this.settingsManager.getCompactionSettings(model);
+	private async _runAutoCompaction(
+		reason: "overflow" | "threshold",
+		willRetry: boolean,
+		model = this.model,
+	): Promise<boolean> {
 		let abortController: AbortController | undefined;
 		let started = false;
 		let fromExtension = false;
@@ -3486,7 +3626,7 @@ export class AgentSession {
 			}
 
 			const pathEntries = this.sessionManager.getBranch();
-			const preparation = prepareCompaction(pathEntries, settings);
+			const preparation = this._preparePortableCompaction(pathEntries, model);
 			if (!preparation) {
 				return false;
 			}
@@ -3522,64 +3662,11 @@ export class AgentSession {
 			}
 			abortController.signal.throwIfAborted();
 
-			let summary: string;
-			let firstKeptEntryId: string;
-			let tokensBefore: number;
-			let usage: Usage | undefined;
-			let details: unknown;
-
-			if (extensionCompaction) {
-				// Extension provided compaction content
-				summary = extensionCompaction.summary;
-				firstKeptEntryId = extensionCompaction.firstKeptEntryId;
-				tokensBefore = extensionCompaction.tokensBefore;
-				usage = extensionCompaction.usage;
-				details = extensionCompaction.details;
-			} else {
-				// Shared default summary generator, also used by manual compaction.
-				const compactResult = await this._runDefaultCompaction(
-					preparation,
-					model,
-					undefined,
-					abortController.signal,
-					reason,
-				);
-				summary = compactResult.summary;
-				firstKeptEntryId = compactResult.firstKeptEntryId;
-				tokensBefore = compactResult.tokensBefore;
-				usage = compactResult.usage;
-				details = compactResult.details;
-			}
+			const compactResult =
+				extensionCompaction ??
+				(await this._runDefaultCompaction(preparation, model, undefined, abortController.signal, reason));
 			abortController.signal.throwIfAborted();
-
-			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
-			const newEntries = this.sessionManager.getEntries();
-			this._refreshFinalizedContext();
-			const estimatedTokensAfter = estimateMessagesTokens(this.sessionManager.buildSessionProjection().messages);
-
-			// Get the saved compaction entry for the extension event
-			const savedCompactionEntry = newEntries.find((e) => e.type === "compaction" && e.summary === summary) as
-				| CompactionEntry
-				| undefined;
-
-			if (this._extensionRunner && savedCompactionEntry) {
-				await this._extensionRunner.emit({
-					type: "session_compact",
-					compactionEntry: savedCompactionEntry,
-					fromExtension,
-					reason,
-					willRetry,
-				});
-			}
-
-			const result: CompactionResult = {
-				summary,
-				firstKeptEntryId,
-				tokensBefore,
-				estimatedTokensAfter,
-				usage,
-				details,
-			};
+			const result = await this._saveCompaction(compactResult, fromExtension, reason, willRetry);
 			this._emit({ type: "compaction_end", reason, result, aborted: false, willRetry });
 
 			if (willRetry) return true;
@@ -3734,6 +3821,7 @@ export class AgentSession {
 		}
 
 		this.agent.state.model = refreshedModel;
+		if (getLatestCompactionEntry(this.sessionManager.getBranch())?.openaiCompaction) this._refreshFinalizedContext();
 	}
 
 	private _bindExtensionCore(runner: ExtensionRunner): void {
@@ -4670,9 +4758,9 @@ export class AgentSession {
 		// After compaction, the last assistant usage reflects pre-compaction context size.
 		// We can only trust usage from an assistant that responded after the latest compaction.
 		// If no such assistant exists, context token count is unknown until the next LLM response.
-		const projection = this.sessionManager.buildSessionProjection();
+		const projection = this._projectSession(model);
 		const branch = this.sessionManager.getBranch();
-		const latestCompaction = getLatestCompactionEntry(branch);
+		const latestCompaction = projection.skippedOpenAICompaction ? null : getLatestCompactionEntry(branch);
 
 		if (latestCompaction) {
 			const projectedAssistants = new Set(

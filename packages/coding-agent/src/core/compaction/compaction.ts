@@ -5,6 +5,7 @@
  * and after compaction the session is reloaded.
  */
 
+import { Buffer } from "node:buffer";
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
 	contentText,
@@ -24,6 +25,7 @@ import type {
 	Usage,
 } from "@earendil-works/pi-ai/compat";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
+import { estimateOpenAICompactionTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { convertToLlm } from "../messages.ts";
 import {
 	buildSessionProjection,
@@ -229,7 +231,7 @@ export function estimateProjectedContextTokens(
 	branchEntries: SessionEntry[],
 ): ContextUsageEstimate {
 	const estimate = estimateContextTokens(projection.messages);
-	if (estimate.lastUsageIndex !== null) {
+	if (estimate.lastUsageIndex !== null && !projection.skippedOpenAICompaction) {
 		let projectedMessageIndex = 0;
 		let usageEntryId: string | undefined;
 		for (const entry of projection.entries) {
@@ -342,6 +344,9 @@ export function estimateTokens(message: AgentMessage): number {
 		}
 		case "branchSummary":
 		case "compactionSummary": {
+			if (message.role === "compactionSummary" && message.openaiCompaction) {
+				return estimateOpenAICompactionTokens(message.openaiCompaction);
+			}
 			chars = message.summary.length;
 			return Math.ceil(chars / 4);
 		}
@@ -713,16 +718,26 @@ export async function generateSummaryWithUsage(
 	callbacks?: RetryCallbacks,
 	sessionId?: string,
 ): Promise<{ text: string; usage: Usage }> {
+	const completionOptions = createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId);
+	return summarizeText(
+		serializeConversation(convertToLlm(currentMessages)),
+		previousSummary,
+		customInstructions,
+		(context) => completeSummarization(model, context, completionOptions, streamFn, retry, callbacks),
+	);
+}
+
+async function summarizeText(
+	conversationText: string,
+	previousSummary: string | undefined,
+	customInstructions: string | undefined,
+	complete: (context: TranscriptContext) => Promise<AssistantMessage>,
+): Promise<{ text: string; usage: Usage }> {
 	// Use update prompt if we have a previous summary, otherwise initial prompt
 	let basePrompt = previousSummary ? UPDATE_SUMMARIZATION_PROMPT : SUMMARIZATION_PROMPT;
 	if (customInstructions) {
 		basePrompt = `${basePrompt}\n\nAdditional focus: ${customInstructions}`;
 	}
-
-	// Serialize conversation to text so model doesn't try to continue it
-	// Convert to LLM messages first (handles custom types like bashExecution, custom, etc.)
-	const llmMessages = convertToLlm(currentMessages);
-	const conversationText = serializeConversation(llmMessages);
 
 	// Build the prompt with conversation wrapped in tags
 	let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
@@ -731,16 +746,7 @@ export async function generateSummaryWithUsage(
 	}
 	promptText += basePrompt;
 
-	const completionOptions = createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId);
-
-	const response = await completeSummarization(
-		model,
-		buildSummarizationContext(promptText),
-		completionOptions,
-		streamFn,
-		retry,
-		callbacks,
-	);
+	const response = await complete(buildSummarizationContext(promptText));
 
 	const failure = getSummarizationFailure(response, "Summarization");
 	if (failure) {
@@ -754,6 +760,8 @@ export async function generateSummaryWithUsage(
 // ============================================================================
 
 export interface CompactionPreparation {
+	/** Original history recovered across one or more incompatible native checkpoints. */
+	restoredHistory?: boolean;
 	/** UUID of first entry to keep */
 	firstKeptEntryId: string;
 	/** Messages that will be summarized and discarded */
@@ -856,12 +864,12 @@ function findProjectedCutPoint(
 export function prepareCompaction(
 	pathEntries: SessionEntry[],
 	settings: CompactionSettings,
+	projection = buildSessionProjection(pathEntries),
 ): CompactionPreparation | undefined {
-	if (pathEntries.length > 0 && pathEntries[pathEntries.length - 1].type === "compaction") {
+	if (pathEntries.at(-1)?.type === "compaction" && !projection.skippedOpenAICompaction) {
 		return undefined;
 	}
 
-	const projection = buildSessionProjection(pathEntries);
 	const projectedEntries = projection.entries;
 	const sourceEntries = projectedEntries.map((entry) => entry.sourceEntry);
 	// The newest compaction is projected first. Older compaction entries can still
@@ -873,7 +881,8 @@ export function prepareCompaction(
 	let previousSummary: string | undefined;
 	let boundaryStart = 0;
 	if (prevCompactionIndex >= 0) {
-		previousSummary = (projectedEntries[prevCompactionIndex].sourceEntry as CompactionEntry).summary;
+		const previous = projectedEntries[prevCompactionIndex].sourceEntry as CompactionEntry;
+		if (!previous.openaiCompaction) previousSummary = previous.summary;
 		// The canonical projection has already selected the previous compaction's retained tail.
 		boundaryStart = prevCompactionIndex + 1;
 	}
@@ -908,6 +917,7 @@ export function prepareCompaction(
 	}
 
 	return {
+		...(projection.skippedOpenAICompaction ? { restoredHistory: true } : {}),
 		firstKeptEntryId,
 		messagesToSummarize,
 		turnPrefixMessages,
@@ -974,7 +984,38 @@ export async function compact(
 	let summary: string;
 	let summaryUsage: Usage;
 
-	if (isSplitTurn && turnPrefixMessages.length > 0) {
+	// Several native windows can be much larger than the new model's input limit. Fold the
+	// restored text incrementally, reserving roughly half the window for instructions, the
+	// running summary and output. Split on UTF-8 boundaries even for a single huge message.
+	const restored =
+		preparation.restoredHistory && model.contextWindow > 0
+			? Buffer.from(serializeConversation(convertToLlm([...messagesToSummarize, ...turnPrefixMessages])))
+			: undefined;
+	const chunkBytes = Math.max(4, Math.floor(model.contextWindow * 2));
+	if (restored && restored.length > chunkBytes) {
+		const options = createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId);
+		const complete = (context: TranscriptContext) =>
+			completeSummarization(model, context, options, streamFn, retry, callbacks);
+		let offset = 0;
+		let previous = previousSummary;
+		let usage: Usage | undefined;
+		do {
+			signal?.throwIfAborted();
+			let end = Math.min(offset + chunkBytes, restored.length);
+			while (end < restored.length && (restored[end] & 0xc0) === 0x80) end--;
+			const result = await summarizeText(
+				restored.toString("utf8", offset, end),
+				previous,
+				customInstructions,
+				complete,
+			);
+			previous = result.text;
+			usage = usage ? combineUsage(usage, result.usage) : result.usage;
+			offset = end;
+		} while (offset < restored.length);
+		summary = previous;
+		summaryUsage = usage;
+	} else if (isSplitTurn && turnPrefixMessages.length > 0) {
 		let historyText = previousSummary ?? "No prior history.";
 		let historyUsage: Usage | undefined;
 		if (messagesToSummarize.length > 0) {

@@ -1,9 +1,12 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
+	type Api,
 	type AssistantMessage,
 	getCurrentSystemMessage,
 	type ImageContent,
 	type Message,
+	type Model,
+	type OpenAICompaction,
 	type SystemMessage,
 	type TextContent,
 	type ToolResultMessage,
@@ -11,6 +14,7 @@ import {
 	type UserMessage,
 	uuidv7,
 } from "@earendil-works/pi-ai";
+import { supportsOpenAICompaction } from "@earendil-works/pi-ai/api/openai-compaction";
 import { randomUUID } from "crypto";
 import {
 	appendFileSync,
@@ -99,6 +103,8 @@ export interface UsageEntry extends SessionEntryBase {
 export interface CompactionEntry<T = unknown> extends SessionEntryBase {
 	type: "compaction";
 	summary: string;
+	/** Complete Responses window for a model-specific checkpoint. The original branch is retained. */
+	openaiCompaction?: OpenAICompaction;
 	firstKeptEntryId: string;
 	tokensBefore: number;
 	/** Extension-specific data (e.g., ArtifactIndex, version markers for structured compaction) */
@@ -222,6 +228,8 @@ export interface ProjectedSessionEntry {
 }
 
 export interface SessionProjection {
+	/** The last provider usage may describe a smaller, encrypted window instead of this history. */
+	skippedOpenAICompaction?: boolean;
 	entries: ProjectedSessionEntry[];
 	messages: AgentMessage[];
 	thinkingLevel: string;
@@ -468,6 +476,7 @@ export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage
 	}
 	if (entry.type === "compaction") {
 		const summary = createCompactionSummaryMessage(entry.summary, entry.tokensBefore, entry.timestamp);
+		if (entry.openaiCompaction) summary.openaiCompaction = entry.openaiCompaction;
 		return entry.systemMessage ? [entry.systemMessage, summary] : [summary];
 	}
 	return [];
@@ -487,14 +496,10 @@ export function buildContextEntries(
 	byId?: Map<string, SessionEntry>,
 ): SessionEntry[] {
 	const path = buildSessionPath(entries, leafId, byId);
-	let compaction: CompactionEntry | null = null;
+	return selectContextEntries(path, getLatestCompactionEntry(path));
+}
 
-	for (const entry of path) {
-		if (entry.type === "compaction") {
-			compaction = entry;
-		}
-	}
-
+function selectContextEntries(path: SessionEntry[], compaction: CompactionEntry | null): SessionEntry[] {
 	if (!compaction) {
 		return path;
 	}
@@ -550,32 +555,60 @@ export function projectContextEntry(entry: SessionEntry, edit: ContextEditEntry 
 	});
 }
 
-/** Build provenance-preserving, compaction-aware model context. */
+function canReplayWindow(window: OpenAICompaction, model: Model<Api> | undefined, blockImages: boolean): boolean {
+	if (!model || !supportsOpenAICompaction(model, window)) return false;
+	if (!blockImages && model.input.includes("image")) return true;
+	// Retained items bypass normal image filtering. Never edit an opaque window in place.
+	return !window.output.some((item) => {
+		const blocks = "content" in item ? item.content : "output" in item ? item.output : undefined;
+		return (
+			Array.isArray(blocks) &&
+			blocks.some((block) => block && typeof block === "object" && "type" in block && block.type === "input_image")
+		);
+	});
+}
+
+/** Without a known destination, only apply portable summaries. Never substitute a native display label. */
 export function buildSessionProjection(
 	entries: SessionEntry[],
 	leafId?: string | null,
 	byId?: Map<string, SessionEntry>,
+	targetModel?: Model<Api>,
+	blockImages = false,
 ): SessionProjection {
 	const path = buildSessionPath(entries, leafId, byId);
 	const { thinkingLevel, model } = getSessionContextSettings(path);
-	const contextEntries = buildContextEntries(entries, leafId, byId);
+	let skippedOpenAICompaction = false;
+	const checkpoint =
+		path.findLast((entry): entry is CompactionEntry => {
+			if (entry.type !== "compaction") return false;
+			if (
+				entry.openaiCompaction === undefined ||
+				canReplayWindow(entry.openaiCompaction, targetModel, blockImages)
+			) {
+				return true;
+			}
+			skippedOpenAICompaction = true;
+			return false;
+		}) ?? null;
+	// Select on the intact branch so IDs and context edits still resolve, even across several native windows.
+	const contextEntries = selectContextEntries(path, checkpoint);
 	const edits = new Map<string, ContextEditEntry>();
 	for (const entry of contextEntries) {
 		if (entry.type === "context_edit") edits.set(entry.targetId, entry);
 	}
 	const projectedEntries = contextEntries.map(
-		(sourceEntry, index): ProjectedSessionEntry => ({
+		(sourceEntry): ProjectedSessionEntry => ({
 			sourceEntry,
-			// buildContextEntries() may retain an older compaction entry because its
-			// raw ID lies inside the newest retained range. Only the newest compaction
-			// at index zero contributes a checkpoint and summary.
+			// Other checkpoints can lie inside the retained range. They contribute no messages.
 			messages:
-				sourceEntry.type === "compaction" && index > 0
+				sourceEntry.type === "compaction" && sourceEntry !== checkpoint
 					? []
 					: projectContextEntry(sourceEntry, edits.get(sourceEntry.id)),
 		}),
 	);
 	return {
+		...(skippedOpenAICompaction ? { skippedOpenAICompaction } : {}),
 		entries: projectedEntries,
 		messages: projectedEntries.flatMap((entry) => entry.messages),
 		thinkingLevel,
@@ -588,8 +621,9 @@ export function buildSessionContext(
 	entries: SessionEntry[],
 	leafId?: string | null,
 	byId?: Map<string, SessionEntry>,
+	targetModel?: Model<Api>,
 ): SessionContext {
-	const { messages, thinkingLevel, model } = buildSessionProjection(entries, leafId, byId);
+	const { messages, thinkingLevel, model } = buildSessionProjection(entries, leafId, byId, targetModel);
 	return { messages, thinkingLevel, model };
 }
 
@@ -1319,6 +1353,7 @@ export class SessionManager {
 		details?: T,
 		fromHook?: boolean,
 		usage?: Usage,
+		openaiCompaction?: OpenAICompaction,
 	): string {
 		// Custom compaction hooks can bypass the default model response checks.
 		if (!summary.trim()) throw new Error("Compaction summary was empty");
@@ -1331,6 +1366,7 @@ export class SessionManager {
 			parentId: this.leafId,
 			timestamp,
 			summary,
+			...(openaiCompaction ? { openaiCompaction } : {}),
 			firstKeptEntryId: firstKeptEntryId ?? id,
 			tokensBefore,
 			details,
@@ -1546,12 +1582,12 @@ export class SessionManager {
 	 * Build the session context (what gets sent to the LLM).
 	 * Uses tree traversal from current leaf.
 	 */
-	buildSessionProjection(): SessionProjection {
-		return buildSessionProjection(this.getEntries(), this.leafId, this.byId);
+	buildSessionProjection(targetModel?: Model<Api>, blockImages = false): SessionProjection {
+		return buildSessionProjection(this.getEntries(), this.leafId, this.byId, targetModel, blockImages);
 	}
 
-	buildSessionContext(): SessionContext {
-		const { messages, thinkingLevel, model } = this.buildSessionProjection();
+	buildSessionContext(targetModel?: Model<Api>): SessionContext {
+		const { messages, thinkingLevel, model } = this.buildSessionProjection(targetModel);
 		return { messages, thinkingLevel, model };
 	}
 

@@ -57,6 +57,7 @@ import {
 	type SimpleStreamOptions,
 	type StreamOptions,
 } from "@earendil-works/pi-ai";
+import { compactOpenAI } from "@earendil-works/pi-ai/api/openai-compaction";
 import * as builtinProviderCatalog from "@earendil-works/pi-ai/providers/all";
 import { personalizeOpenRouterCatalog } from "@earendil-works/pi-ai/providers/openrouter";
 import {
@@ -797,6 +798,15 @@ export class ModelRuntime implements Models {
 
 	completeSimple(model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions): Promise<AssistantMessage> {
 		return this.streamSimple(model, context, options).result();
+	}
+
+	async compactOpenAI(
+		model: Model<Api>,
+		context: Context,
+		options: ModelsSimpleStreamOptions & { customInstructions?: string },
+	) {
+		const prepared = await this.prepareRequest(model, options);
+		return compactOpenAI(prepared.model, normalizeContext(context), prepared.options);
 	}
 
 	streamDeferred(

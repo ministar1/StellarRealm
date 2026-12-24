@@ -1,4 +1,12 @@
-import type { AssistantMessage, ImageContent, Message, TextContent, TranscriptContext, Usage } from "../types.ts";
+import type {
+	AssistantMessage,
+	ImageContent,
+	Message,
+	OpenAICompaction,
+	TextContent,
+	TranscriptContext,
+	Usage,
+} from "../types.ts";
 import { getSystemMessageText } from "./text.ts";
 
 export interface ContextUsageEstimate {
@@ -43,6 +51,23 @@ export function estimateTextAndImageContentTokens(content: string | Array<TextCo
 	return Math.ceil(estimateTextAndImageContentChars(content) / CHARS_PER_TOKEN);
 }
 
+/** Prefer reported token counts for opaque data. Count retained messages and images separately. */
+export function estimateOpenAICompactionTokens(compaction: OpenAICompaction): number {
+	let chars = 0;
+	for (const item of compaction.output) {
+		if (item.type === "compaction") {
+			chars += compaction.outputTokens ? compaction.outputTokens * CHARS_PER_TOKEN : item.encrypted_content.length;
+		} else if ("content" in item && Array.isArray(item.content)) {
+			for (const block of item.content) {
+				chars += "text" in block ? block.text.length : ESTIMATED_IMAGE_CHARS;
+			}
+		} else {
+			chars += safeJsonStringify(item).length;
+		}
+	}
+	return Math.ceil(chars / CHARS_PER_TOKEN);
+}
+
 export function estimateMessageTokens(message: Message): number {
 	let chars = 0;
 
@@ -53,7 +78,11 @@ export function estimateMessageTokens(message: Message): number {
 			estimateToolsTokens(message.toolsRemoved)
 		);
 	}
-	if (message.role === "user") return estimateTextAndImageContentTokens(message.content);
+	if (message.role === "user") {
+		return message.openaiCompaction
+			? estimateOpenAICompactionTokens(message.openaiCompaction)
+			: estimateTextAndImageContentTokens(message.content);
+	}
 	if (message.role === "toolResult") return estimateTextAndImageContentTokens(message.content);
 
 	for (const block of message.content) {
